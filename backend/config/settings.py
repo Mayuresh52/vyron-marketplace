@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "gyms",
     "memberships",
     "members",
+    "payments",
     
 ]
 AUTH_USER_MODEL = "accounts.User"

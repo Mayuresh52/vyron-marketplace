@@ -24,5 +24,6 @@ urlpatterns = [
     path("api/auth/", include("gyms.urls")),
     path("api/auth/", include("accounts.urls")),
     path("api/", include("memberships.urls")),
-    path("api/", include("members.urls")),
+        path("api/", include("members.urls")),
+    path("api/", include("payments.urls")),
 ]

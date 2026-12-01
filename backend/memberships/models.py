@@ -1,8 +1,7 @@
-from django.db import models
-
-# Create your models here.
+from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.db.models import F, Q
 
 from gyms.tenancy import TenantOwnedModel
 
@@ -28,3 +27,51 @@ class MembershipPlan(TenantOwnedModel):
 
     def __str__(self):
         return f"{self.name} ({self.gym.name})"
+
+
+class MemberSubscription(TenantOwnedModel):
+    """One purchase of a plan by a member. Created, then cancelled, never edited."""
+
+    member = models.ForeignKey(
+        "members.Member", on_delete=models.PROTECT, related_name="subscriptions"
+    )
+    plan = models.ForeignKey(
+        MembershipPlan, on_delete=models.PROTECT, related_name="subscriptions"
+    )
+    # Copied from the plan at purchase time, so later price changes
+    # never rewrite history.
+    plan_name = models.CharField(max_length=100)
+    price = models.DecimalField(max_digits=10, decimal_places=2)
+    start_date = models.DateField()
+    end_date = models.DateField()  # inclusive
+    is_cancelled = models.BooleanField(default=False)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-start_date", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(end_date__gte=F("start_date")),
+                name="subscription_end_not_before_start",
+            ),
+        ]
+
+    def status_on(self, today):
+        """Computed from dates, so it can never go stale at midnight."""
+        if self.is_cancelled:
+            return "cancelled"
+        if today < self.start_date:
+            return "upcoming"
+        if today > self.end_date:
+            return "expired"
+        return "active"
+
+    def __str__(self):
+        return f"{self.member.full_name}: {self.plan_name} ({self.start_date} to {self.end_date})"

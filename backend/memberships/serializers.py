@@ -1,6 +1,13 @@
+from datetime import timedelta
+
+from django.db.models import Max
 from rest_framework import serializers
 
-from .models import MembershipPlan
+from gyms.fields import GymScopedPrimaryKeyField
+from gyms.timeutils import gym_today
+from members.models import Member
+
+from .models import MemberSubscription, MembershipPlan
 
 
 class MembershipPlanSerializer(serializers.ModelSerializer):
@@ -17,3 +24,76 @@ class MembershipPlanSerializer(serializers.ModelSerializer):
         if existing.exists():
             raise serializers.ValidationError("A plan with this name already exists.")
         return value
+
+
+class SubscriptionSerializer(serializers.ModelSerializer):
+    member = GymScopedPrimaryKeyField(queryset=Member.objects.all())
+    plan = GymScopedPrimaryKeyField(queryset=MembershipPlan.objects.all())
+    member_name = serializers.CharField(source="member.full_name", read_only=True)
+    status = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MemberSubscription
+        fields = [
+            "id",
+            "member",
+            "member_name",
+            "plan",
+            "plan_name",
+            "price",
+            "start_date",
+            "end_date",
+            "status",
+            "is_cancelled",
+            "created_at",
+        ]
+        # The client sends member, plan and optionally start_date. Everything
+        # else is decided by the server.
+        read_only_fields = ["plan_name", "price", "end_date", "is_cancelled", "created_at"]
+        extra_kwargs = {"start_date": {"required": False}}
+
+    def get_status(self, obj):
+        # Work out "today" once per request, in the gym's own timezone.
+        if "today" not in self.context:
+            self.context["today"] = gym_today(self.context["request"].gym)
+        return obj.status_on(self.context["today"])
+
+    def validate(self, attrs):
+        gym = self.context["request"].gym
+        member, plan = attrs["member"], attrs["plan"]
+
+        if not member.is_active:
+            raise serializers.ValidationError({"member": "This member is deactivated."})
+        if not plan.is_active:
+            raise serializers.ValidationError({"plan": "This plan is no longer on sale."})
+
+        today = gym_today(gym)
+        start = attrs.get("start_date")
+        if start is None:
+            # Renewal rule: start the day after the latest running or upcoming
+            # subscription ends, otherwise start today.
+            latest_end = MemberSubscription.objects.filter(
+                gym=gym, member=member, is_cancelled=False, end_date__gte=today
+            ).aggregate(Max("end_date"))["end_date__max"]
+            start = latest_end + timedelta(days=1) if latest_end else today
+        end = start + timedelta(days=plan.duration_days - 1)  # inclusive
+
+        overlaps = MemberSubscription.objects.filter(
+            gym=gym,
+            member=member,
+            is_cancelled=False,
+            start_date__lte=end,
+            end_date__gte=start,
+        ).exists()
+        if overlaps:
+            raise serializers.ValidationError(
+                "This member already has a subscription covering those dates."
+            )
+
+        attrs.update(
+            start_date=start,
+            end_date=end,
+            plan_name=plan.name,  # copied, so price changes never rewrite history
+            price=plan.price,
+        )
+        return attrs

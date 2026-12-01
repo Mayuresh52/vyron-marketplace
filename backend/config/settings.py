@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "accounts",
     "gyms",
+    "memberships",
     
 ]
 AUTH_USER_MODEL = "accounts.User"

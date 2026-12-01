@@ -1,0 +1,43 @@
+from django.conf import settings
+from django.db import models
+
+from gyms.tenancy import TenantOwnedModel
+
+
+class Member(TenantOwnedModel):
+    """A person who trains at a gym. Not a login user."""
+
+    class Gender(models.TextChoices):
+        MALE = "male", "Male"
+        FEMALE = "female", "Female"
+        OTHER = "other", "Other"
+
+    full_name = models.CharField(max_length=150)
+    phone = models.CharField(max_length=20)
+    email = models.EmailField(blank=True)
+    gender = models.CharField(max_length=10, choices=Gender.choices, blank=True)
+    date_of_birth = models.DateField(null=True, blank=True)
+    address = models.CharField(max_length=255, blank=True)
+    emergency_contact = models.CharField(max_length=150, blank=True)
+    # Members are deactivated, never deleted, so their history survives.
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["full_name"]
+        constraints = [
+            # Phone is unique inside one gym, not across all gyms.
+            models.UniqueConstraint(
+                fields=["gym", "phone"], name="unique_member_phone_per_gym"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.full_name} ({self.gym.name})"

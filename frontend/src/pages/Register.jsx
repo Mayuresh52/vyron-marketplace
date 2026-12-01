@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { api, errorText } from "../api";
 import { useAuth } from "../AuthContext";
 import Field from "../components/Field";
@@ -16,9 +16,20 @@ const EMPTY = {
 
 export default function Register() {
   const { session, loading, login } = useAuth();
+  const navigate = useNavigate();
   const [form, setForm] = useState(EMPTY);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // Browser Back from this page always returns to the login page.
+  // We add one history entry so that Back is detectable even when the
+  // user opened /register directly, then redirect when Back is pressed.
+  useEffect(() => {
+    window.history.pushState(null, "", window.location.href);
+    const goToLogin = () => navigate("/login", { replace: true });
+    window.addEventListener("popstate", goToLogin);
+    return () => window.removeEventListener("popstate", goToLogin);
+  }, [navigate]);
 
   if (loading) return null;
   if (session) return <Navigate to="/" replace />;

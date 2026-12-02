@@ -4,6 +4,7 @@ import { useAuth } from "../AuthContext";
 // To add a page to the menu later, add one line here.
 const NAV = [
   { to: "/", label: "Home", end: true, roles: ["owner", "receptionist", "trainer"] },
+  { to: "/members", label: "Members", roles: ["owner", "receptionist"] },
   { to: "/plans", label: "Plans", roles: ["owner", "receptionist"] },
 ];
 

@@ -3,6 +3,8 @@ import { useAuth } from "./AuthContext";
 import Layout from "./components/Layout";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
+import Members from "./pages/Members";
+import NewMember from "./pages/NewMember";
 import Plans from "./pages/Plans";
 import Register from "./pages/Register";
 
@@ -24,6 +26,10 @@ function RequireRole({ roles, children }) {
   return children;
 }
 
+function FrontDesk({ children }) {
+  return <RequireRole roles={FRONT_DESK}>{children}</RequireRole>;
+}
+
 export default function App() {
   return (
     <Routes>
@@ -38,14 +44,9 @@ export default function App() {
         }
       >
         <Route path="/" element={<Dashboard />} />
-        <Route
-          path="/plans"
-          element={
-            <RequireRole roles={FRONT_DESK}>
-              <Plans />
-            </RequireRole>
-          }
-        />
+        <Route path="/members" element={<FrontDesk><Members /></FrontDesk>} />
+        <Route path="/members/new" element={<FrontDesk><NewMember /></FrontDesk>} />
+        <Route path="/plans" element={<FrontDesk><Plans /></FrontDesk>} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

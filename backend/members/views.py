@@ -1,10 +1,16 @@
+from rest_framework import status
+from rest_framework.decorators import action
 from rest_framework.filters import SearchFilter
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.response import Response
 
 from gyms.models import GymMembership
 from gyms.tenancy import TenantModelViewSet
+from memberships.serializers import SubscriptionSerializer
+from payments.serializers import PaymentSerializer
 
 from .models import Member
+from .registration import MemberRegistrationSerializer
 from .serializers import MemberSerializer
 
 Role = GymMembership.Role
@@ -36,3 +42,25 @@ class MemberViewSet(TenantModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(gym=self.request.gym, created_by=self.request.user)
+
+    @action(detail=False, methods=["post"], url_path="register")
+    def register(self, request):
+        """Front-desk flow: member + subscription + optional payment, atomically."""
+        context = self.get_serializer_context()
+        serializer = MemberRegistrationSerializer(data=request.data, context=context)
+        serializer.is_valid(raise_exception=True)
+        result = serializer.save()
+
+        payment = result["payment"]
+        return Response(
+            {
+                "member": MemberSerializer(result["member"], context=context).data,
+                "subscription": SubscriptionSerializer(
+                    result["subscription"], context=context
+                ).data,
+                "payment": (
+                    PaymentSerializer(payment, context=context).data if payment else None
+                ),
+            },
+            status=status.HTTP_201_CREATED,
+        )

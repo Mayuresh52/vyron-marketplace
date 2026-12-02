@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     "members",
     "payments",
     "attendance",
+    "member_imports",
 
     
 ]

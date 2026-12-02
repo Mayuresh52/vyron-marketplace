@@ -7,6 +7,7 @@ const NAV = [
   { to: "/checkin", label: "Check-in", roles: ["owner", "receptionist"] },
   { to: "/members", label: "Members", roles: ["owner", "receptionist"] },
   { to: "/plans", label: "Plans", roles: ["owner", "receptionist"] },
+  { to: "/import", label: "Import", roles: ["owner"] },
 ];
 const sideLink = ({ isActive }) =>
   `block rounded-lg px-3 py-2 text-sm ${

@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import CheckIn from "./pages/CheckIn";
+import Import from "./pages/Import";
 import Layout from "./components/Layout";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
@@ -32,6 +33,10 @@ function FrontDesk({ children }) {
   return <RequireRole roles={FRONT_DESK}>{children}</RequireRole>;
 }
 
+function OwnerOnly({ children }) {
+  return <RequireRole roles={["owner"]}>{children}</RequireRole>;
+}
+
 export default function App() {
   return (
     <Routes>
@@ -51,6 +56,7 @@ export default function App() {
         <Route path="/members/new" element={<FrontDesk><NewMember /></FrontDesk>} />
         <Route path="/members/:id" element={<FrontDesk><MemberDetail /></FrontDesk>} />
         <Route path="/plans" element={<FrontDesk><Plans /></FrontDesk>} />
+        <Route path="/import" element={<OwnerOnly><Import /></OwnerOnly>} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

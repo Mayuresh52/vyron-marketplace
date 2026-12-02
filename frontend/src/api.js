@@ -17,7 +17,10 @@ export async function api(path, { method = "GET", body } = {}) {
     await ensureCsrfCookie();
     headers["X-CSRFToken"] = getCookie("csrftoken");
   }
-  if (body !== undefined) {
+
+  // File uploads: the browser must set the multipart header itself.
+  const isUpload = body instanceof FormData;
+  if (body !== undefined && !isUpload) {
     headers["Content-Type"] = "application/json";
   }
 
@@ -25,7 +28,8 @@ export async function api(path, { method = "GET", body } = {}) {
     method,
     headers,
     credentials: "same-origin",
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body:
+      body === undefined ? undefined : isUpload ? body : JSON.stringify(body),
   });
 
   const data =

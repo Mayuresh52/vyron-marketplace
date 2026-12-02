@@ -4,6 +4,7 @@ import CheckIn from "./pages/CheckIn";
 import Layout from "./components/Layout";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
+import MemberDetail from "./pages/MemberDetail";
 import Members from "./pages/Members";
 import NewMember from "./pages/NewMember";
 import Plans from "./pages/Plans";
@@ -48,6 +49,7 @@ export default function App() {
         <Route path="/checkin" element={<FrontDesk><CheckIn /></FrontDesk>} />
         <Route path="/members" element={<FrontDesk><Members /></FrontDesk>} />
         <Route path="/members/new" element={<FrontDesk><NewMember /></FrontDesk>} />
+        <Route path="/members/:id" element={<FrontDesk><MemberDetail /></FrontDesk>} />
         <Route path="/plans" element={<FrontDesk><Plans /></FrontDesk>} />
       </Route>
 

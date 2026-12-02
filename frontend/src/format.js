@@ -20,3 +20,10 @@ export function formatDateTime(value) {
     minute: "2-digit",
   });
 }
+
+// "2026-12-02" -> "02-12-2026", the default display format from the gym settings.
+export function formatDate(iso) {
+  if (typeof iso !== "string") return iso;
+  const [year, month, day] = iso.split("-");
+  return year && month && day ? `${day}-${month}-${year}` : iso;
+}

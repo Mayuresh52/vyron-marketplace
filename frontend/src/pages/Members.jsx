@@ -148,7 +148,11 @@ export default function Members() {
             <tbody className="divide-y divide-slate-800">
               {members.map((member) => (
                 <tr key={member.id}>
-                  <td className="py-3 font-medium">{member.full_name}</td>
+                 <td className="py-3 font-medium">
+  <Link to={`/members/${member.id}`} className="hover:text-emerald-400 hover:underline">
+    {member.full_name}
+  </Link>
+</td>
                   <td className="py-3">{member.phone}</td>
                   <td className="py-3 text-slate-400">{member.email || "—"}</td>
                   <td className="py-3">
@@ -173,7 +177,9 @@ export default function Members() {
               <li key={member.id} className="rounded-2xl bg-slate-800/50 p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="font-semibold">{member.full_name}</p>
+<Link to={`/members/${member.id}`} className="font-semibold hover:text-emerald-400">
+  {member.full_name}
+</Link>
                     <p className="text-sm text-slate-400">{member.phone}</p>
                     {member.email && <p className="text-sm text-slate-500">{member.email}</p>}
                   </div>

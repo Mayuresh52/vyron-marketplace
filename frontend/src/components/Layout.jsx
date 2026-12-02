@@ -4,10 +4,10 @@ import { useAuth } from "../AuthContext";
 // To add a page to the menu later, add one line here.
 const NAV = [
   { to: "/", label: "Home", end: true, roles: ["owner", "receptionist", "trainer"] },
+  { to: "/checkin", label: "Check-in", roles: ["owner", "receptionist"] },
   { to: "/members", label: "Members", roles: ["owner", "receptionist"] },
   { to: "/plans", label: "Plans", roles: ["owner", "receptionist"] },
 ];
-
 const sideLink = ({ isActive }) =>
   `block rounded-lg px-3 py-2 text-sm ${
     isActive

@@ -8,3 +8,15 @@ export function formatMoney(value) {
     currency: "INR",
   });
 }
+
+// The server stores UTC instants; the browser shows them in local time.
+export function formatDateTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}

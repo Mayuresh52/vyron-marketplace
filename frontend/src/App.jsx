@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./AuthContext";
+import CheckIn from "./pages/CheckIn";
 import Layout from "./components/Layout";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
@@ -44,6 +45,7 @@ export default function App() {
         }
       >
         <Route path="/" element={<Dashboard />} />
+        <Route path="/checkin" element={<FrontDesk><CheckIn /></FrontDesk>} />
         <Route path="/members" element={<FrontDesk><Members /></FrontDesk>} />
         <Route path="/members/new" element={<FrontDesk><NewMember /></FrontDesk>} />
         <Route path="/plans" element={<FrontDesk><Plans /></FrontDesk>} />

@@ -1,0 +1,60 @@
+from django.db import IntegrityError, transaction
+from rest_framework.exceptions import APIException
+
+from gyms.timeutils import gym_today
+from memberships.models import MemberSubscription
+
+from .models import Attendance
+
+
+class CheckInRefused(APIException):
+    """A refusal the frontend can recognise by its 'code'."""
+
+    def __init__(self, code, message, status_code=409):
+        self.status_code = status_code
+        super().__init__(detail={"code": code, "detail": message}, code=code)
+
+
+def check_in(*, gym, member, user, override=False):
+    """Decide whether a member may enter, and record the visit if so."""
+    if not member.is_active:
+        raise CheckInRefused(
+            "member_inactive",
+            "This member is deactivated. Reactivate them before checking in.",
+            status_code=400,
+        )
+
+    today = gym_today(gym)  # the gym's own calendar day, not the server's
+    if Attendance.objects.filter(gym=gym, member=member, date=today).exists():
+        raise CheckInRefused("already_checked_in", "This member has already checked in today.")
+
+    subscription = (
+        MemberSubscription.objects.filter(
+            gym=gym,
+            member=member,
+            is_cancelled=False,
+            start_date__lte=today,
+            end_date__gte=today,
+        )
+        .order_by("-end_date")
+        .first()
+    )
+    if subscription is None and not override:
+        raise CheckInRefused(
+            "no_active_subscription", "This member has no active subscription."
+        )
+
+    try:
+        with transaction.atomic():
+            attendance = Attendance.objects.create(
+                gym=gym,
+                member=member,
+                date=today,
+                was_override=subscription is None,  # an override was actually needed
+                recorded_by=user,
+            )
+    except IntegrityError:
+        # Two taps at the same instant: the database constraint caught the second.
+        raise CheckInRefused("already_checked_in", "This member has already checked in today.")
+
+    return attendance, subscription, today

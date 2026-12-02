@@ -15,6 +15,7 @@ import Register from "./pages/Register";
 import Staff from "./pages/Staff";
 
 const FRONT_DESK = ["owner", "receptionist"];
+const MEMBER_READ = ["owner", "receptionist", "trainer"];
 
 function RequireAuth({ children }) {
   const { session, loading } = useAuth();
@@ -39,6 +40,10 @@ function FrontDesk({ children }) {
   return <RequireRole roles={FRONT_DESK}>{children}</RequireRole>;
 }
 
+function MemberRead({ children }) {
+  return <RequireRole roles={MEMBER_READ}>{children}</RequireRole>;
+}
+
 function OwnerOnly({ children }) {
   return <RequireRole roles={["owner"]}>{children}</RequireRole>;
 }
@@ -49,7 +54,6 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
 
-      {/* Invitation acceptance must be accessible without login */}
       <Route
         path="/staff/accept-invitation"
         element={<AcceptInvitation />}
@@ -63,13 +67,41 @@ export default function App() {
         }
       >
         <Route path="/" element={<Dashboard />} />
-        <Route path="/checkin" element={<FrontDesk><CheckIn /></FrontDesk>} />
-        <Route path="/members" element={<FrontDesk><Members /></FrontDesk>} />
-        <Route path="/members/new" element={<FrontDesk><NewMember /></FrontDesk>} />
-        <Route path="/members/:id" element={<FrontDesk><MemberDetail /></FrontDesk>} />
-        <Route path="/plans" element={<FrontDesk><Plans /></FrontDesk>} />
-        <Route path="/import" element={<OwnerOnly><Import /></OwnerOnly>} />
-        <Route path="/staff" element={<OwnerOnly><Staff /></OwnerOnly>} />
+
+        <Route
+          path="/checkin"
+          element={<FrontDesk><CheckIn /></FrontDesk>}
+        />
+
+        <Route
+          path="/members"
+          element={<MemberRead><Members /></MemberRead>}
+        />
+
+        <Route
+          path="/members/new"
+          element={<FrontDesk><NewMember /></FrontDesk>}
+        />
+
+        <Route
+          path="/members/:id"
+          element={<MemberRead><MemberDetail /></MemberRead>}
+        />
+
+        <Route
+          path="/plans"
+          element={<FrontDesk><Plans /></FrontDesk>}
+        />
+
+        <Route
+          path="/import"
+          element={<OwnerOnly><Import /></OwnerOnly>}
+        />
+
+        <Route
+          path="/staff"
+          element={<OwnerOnly><Staff /></OwnerOnly>}
+        />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

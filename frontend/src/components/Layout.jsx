@@ -5,7 +5,7 @@ import { useAuth } from "../AuthContext";
 const NAV = [
   { to: "/", label: "Home", end: true, roles: ["owner", "receptionist", "trainer"] },
   { to: "/checkin", label: "Check-in", roles: ["owner", "receptionist"] },
-  { to: "/members", label: "Members", roles: ["owner", "receptionist"] },
+  { to: "/members", label: "Members", roles: ["owner", "receptionist", "trainer"] },
   { to: "/plans", label: "Plans", roles: ["owner", "receptionist"] },
   { to: "/import", label: "Import", roles: ["owner"] },
   { to: "/staff", label: "Staff", roles: ["owner"] },

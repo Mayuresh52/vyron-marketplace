@@ -1,3 +1,4 @@
+
 from django.db import transaction
 from rest_framework import status
 from rest_framework.decorators import action
@@ -30,16 +31,20 @@ class MemberViewSet(TenantModelViewSet):
     pagination_class = MemberPagination
     filter_backends = [SearchFilter]
     search_fields = ["full_name", "phone", "email"]
-    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    # Trainers can view members but cannot modify them.
+    read_roles = (Role.OWNER, Role.RECEPTIONIST, Role.TRAINER)
     write_roles = (Role.OWNER, Role.RECEPTIONIST)
-    # No PUT and no DELETE: edit with PATCH, deactivate with is_active=false.
+
     http_method_names = ["get", "post", "patch", "head", "options"]
 
     def get_queryset(self):
-        queryset = super().get_queryset()  # already filtered to request.gym
+        queryset = super().get_queryset()
         is_active = self.request.query_params.get("is_active")
+
         if is_active in ("true", "false"):
             queryset = queryset.filter(is_active=(is_active == "true"))
+
         return queryset
 
     def perform_create(self, serializer):
@@ -49,19 +54,29 @@ class MemberViewSet(TenantModelViewSet):
     def register(self, request):
         """Front-desk flow: member + subscription + optional payment, atomically."""
         context = self.get_serializer_context()
-        serializer = MemberRegistrationSerializer(data=request.data, context=context)
+
+        serializer = MemberRegistrationSerializer(
+            data=request.data,
+            context=context,
+        )
         serializer.is_valid(raise_exception=True)
         result = serializer.save()
 
         payment = result["payment"]
+
         return Response(
             {
-                "member": MemberSerializer(result["member"], context=context).data,
+                "member": MemberSerializer(
+                    result["member"],
+                    context=context,
+                ).data,
                 "subscription": SubscriptionSerializer(
-                    result["subscription"], context=context
+                    result["subscription"],
+                    context=context,
                 ).data,
                 "payment": (
-                    PaymentSerializer(payment, context=context).data if payment else None
+                    PaymentSerializer(payment, context=context).data
+                    if payment else None
                 ),
             },
             status=status.HTTP_201_CREATED,
@@ -69,40 +84,67 @@ class MemberViewSet(TenantModelViewSet):
 
     @action(detail=True, methods=["post"])
     def renew(self, request, pk=None):
-        """Sell a new plan to an existing member, with an optional payment, atomically."""
-        member = self.get_object()  # other gyms' members are 404 here
+        """Sell a new plan to an existing member, with an optional payment."""
+        member = self.get_object()
         data = request.data
+
         if not isinstance(data, dict):
             raise ValidationError("Send a JSON object.")
+
         payment_data = data.get("payment")
+
         if payment_data is not None and not isinstance(payment_data, dict):
             raise ValidationError({"payment": "Must be an object."})
 
         context = self.get_serializer_context()
-        with transaction.atomic():  # any failure below undoes everything
-            subscription_input = {"member": member.id, "plan": data.get("plan")}
+
+        with transaction.atomic():
+            subscription_input = {
+                "member": member.id,
+                "plan": data.get("plan"),
+            }
+
             if data.get("start_date"):
                 subscription_input["start_date"] = data["start_date"]
-            # The existing serializer applies every renewal rule.
-            sub_serializer = SubscriptionSerializer(data=subscription_input, context=context)
+
+            sub_serializer = SubscriptionSerializer(
+                data=subscription_input,
+                context=context,
+            )
             sub_serializer.is_valid(raise_exception=True)
-            subscription = sub_serializer.save(gym=request.gym, created_by=request.user)
+
+            subscription = sub_serializer.save(
+                gym=request.gym,
+                created_by=request.user,
+            )
 
             payment = None
+
             if payment_data:
-                # member and subscription are forced by the server, whatever was sent.
                 pay_serializer = PaymentSerializer(
-                    data={**payment_data, "member": member.id, "subscription": subscription.id},
+                    data={
+                        **payment_data,
+                        "member": member.id,
+                        "subscription": subscription.id,
+                    },
                     context=context,
                 )
                 pay_serializer.is_valid(raise_exception=True)
-                payment = pay_serializer.save(gym=request.gym, received_by=request.user)
+
+                payment = pay_serializer.save(
+                    gym=request.gym,
+                    received_by=request.user,
+                )
 
         return Response(
             {
-                "subscription": SubscriptionSerializer(subscription, context=context).data,
+                "subscription": SubscriptionSerializer(
+                    subscription,
+                    context=context,
+                ).data,
                 "payment": (
-                    PaymentSerializer(payment, context=context).data if payment else None
+                    PaymentSerializer(payment, context=context).data
+                    if payment else None
                 ),
             },
             status=status.HTTP_201_CREATED,

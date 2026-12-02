@@ -40,12 +40,21 @@ export async function api(path, { method = "GET", body } = {}) {
   return data;
 }
 
-// Turns a Django/DRF error response into one readable sentence.
+// Turns any Django/DRF error shape (strings, lists, nested objects)
+// into one readable sentence.
+function flatten(value) {
+  if (Array.isArray(value)) return value.map(flatten).join(" ");
+  if (value && typeof value === "object") {
+    return Object.entries(value)
+      .map(([key, inner]) => `${key}: ${flatten(inner)}`)
+      .join(" ");
+  }
+  return String(value);
+}
+
 export function errorText(error) {
   const data = error.data;
   if (!data) return "Something went wrong. Please try again.";
   if (typeof data.detail === "string") return data.detail;
-  return Object.entries(data)
-    .map(([field, messages]) => `${field}: ${[].concat(messages).join(" ")}`)
-    .join(" ");
+  return flatten(data);
 }

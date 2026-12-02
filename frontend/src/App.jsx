@@ -1,3 +1,5 @@
+
+import AcceptInvitation from "./pages/AcceptInvitation";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import CheckIn from "./pages/CheckIn";
@@ -10,22 +12,26 @@ import Members from "./pages/Members";
 import NewMember from "./pages/NewMember";
 import Plans from "./pages/Plans";
 import Register from "./pages/Register";
+import Staff from "./pages/Staff";
 
 const FRONT_DESK = ["owner", "receptionist"];
 
 function RequireAuth({ children }) {
   const { session, loading } = useAuth();
+
   if (loading) return <p className="p-8 text-slate-400">Loading...</p>;
   if (!session) return <Navigate to="/login" replace />;
+
   return children;
 }
 
-// A convenience only: the backend is what really enforces roles.
 function RequireRole({ roles, children }) {
   const { session } = useAuth();
+
   if (!roles.includes(session.role)) {
     return <p className="text-slate-400">You do not have access to this page.</p>;
   }
+
   return children;
 }
 
@@ -43,6 +49,12 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
 
+      {/* Invitation acceptance must be accessible without login */}
+      <Route
+        path="/staff/accept-invitation"
+        element={<AcceptInvitation />}
+      />
+
       <Route
         element={
           <RequireAuth>
@@ -57,6 +69,7 @@ export default function App() {
         <Route path="/members/:id" element={<FrontDesk><MemberDetail /></FrontDesk>} />
         <Route path="/plans" element={<FrontDesk><Plans /></FrontDesk>} />
         <Route path="/import" element={<OwnerOnly><Import /></OwnerOnly>} />
+        <Route path="/staff" element={<OwnerOnly><Staff /></OwnerOnly>} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

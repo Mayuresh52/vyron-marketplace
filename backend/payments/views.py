@@ -1,5 +1,4 @@
 from django.utils import timezone
-from django.utils.dateparse import parse_date
 from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -7,6 +6,7 @@ from rest_framework.response import Response
 
 from gyms.models import GymMembership
 from gyms.pagination import StandardPagination
+from gyms.params import date_param
 from gyms.tenancy import TenantModelViewSet
 
 from .models import Payment
@@ -24,20 +24,6 @@ class PaymentViewSet(TenantModelViewSet):
     # Recorded and voided, never edited or deleted.
     http_method_names = ["get", "post", "head", "options"]
 
-    def _date_param(self, name):
-        raw = self.request.query_params.get(name)
-        if not raw:
-            return None
-        try:
-            value = parse_date(raw)
-        except ValueError:
-            value = None
-        if value is None:
-            # A wrong filter must fail loudly. Silently ignoring it would
-            # show unfiltered money figures.
-            raise ValidationError({name: "Use the format YYYY-MM-DD."})
-        return value
-
     def get_queryset(self):
         queryset = super().get_queryset()  # already limited to request.gym
         params = self.request.query_params
@@ -51,7 +37,10 @@ class PaymentViewSet(TenantModelViewSet):
         if method in Payment.Method.values:
             queryset = queryset.filter(method=method)
 
-        date_from, date_to = self._date_param("date_from"), self._date_param("date_to")
+        # A wrong date filter fails loudly: ignoring it would show unfiltered
+        # money figures.
+        date_from = date_param(self.request, "date_from")
+        date_to = date_param(self.request, "date_to")
         if date_from:
             queryset = queryset.filter(paid_on__gte=date_from)
         if date_to:

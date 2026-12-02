@@ -1,4 +1,4 @@
-import re
+
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import validate_email
 
 from members.models import Member
-from members.serializers import PHONE_PATTERN
+from members.phone import PHONE_PATTERN, clean_phone
 from memberships.models import MembershipPlan
 
 GENDERS = {"male": "male", "m": "male", "female": "female", "f": "female", "other": "other"}
@@ -68,7 +68,7 @@ def _person(record, today, errors):
         errors.append("full_name is longer than 150 characters.")
 
     phone_raw = _phone_text(record.get("phone"))
-    phone = re.sub(r"[\s\-()]", "", phone_raw)
+    phone = clean_phone(phone_raw)
     if not phone:
         errors.append("phone is required.")
     elif not PHONE_PATTERN.match(phone):

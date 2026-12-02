@@ -1,11 +1,9 @@
-import re
 from datetime import date
 
 from rest_framework import serializers
 
 from .models import Member
-
-PHONE_PATTERN = re.compile(r"^\+?\d{7,15}$")
+from .phone import PHONE_PATTERN, clean_phone
 
 
 class MemberSerializer(serializers.ModelSerializer):
@@ -28,7 +26,7 @@ class MemberSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at"]
 
     def validate_phone(self, value):
-        cleaned = re.sub(r"[\s\-()]", "", value)
+        cleaned = clean_phone(value)
         if not PHONE_PATTERN.match(cleaned):
             raise serializers.ValidationError("Enter a valid phone number.")
 

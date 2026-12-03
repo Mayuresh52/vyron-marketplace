@@ -1,4 +1,4 @@
-from datetime import date
+from gyms.timeutils import gym_today
 
 from rest_framework import serializers
 
@@ -42,6 +42,6 @@ class MemberSerializer(serializers.ModelSerializer):
         return cleaned
 
     def validate_date_of_birth(self, value):
-        if value and value > date.today():
+        if value and value > gym_today(self.context["request"].gym):
             raise serializers.ValidationError("Date of birth cannot be in the future.")
         return value

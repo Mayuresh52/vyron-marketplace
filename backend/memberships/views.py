@@ -19,7 +19,7 @@ class MembershipPlanViewSet(TenantModelViewSet):
     serializer_class = MembershipPlanSerializer
     read_roles = (Role.OWNER, Role.RECEPTIONIST)
     write_roles = (Role.OWNER,)
-
+    http_method_names = ["get", "post", "patch", "head", "options"]
 
 class SubscriptionViewSet(TenantModelViewSet):
     queryset = MemberSubscription.objects.select_related("member", "plan")

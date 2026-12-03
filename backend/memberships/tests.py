@@ -55,7 +55,7 @@ class TenantIsolationTests(TestCase):
     def test_cannot_delete_other_gyms_plan(self):
         self.login(self.owner_a)
         response = self.client.delete(f"{LIST_URL}{self.plan_b.id}/")
-        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.status_code, 405)
         self.assertTrue(MembershipPlan.objects.filter(pk=self.plan_b.pk).exists())
 
     def test_client_cannot_choose_the_gym_on_create(self):

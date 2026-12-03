@@ -3,7 +3,7 @@ from datetime import timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from datetime import datetime, time
-
+from django.db.models import Q
 from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Exists, OuterRef
 from django.db.models import Count, Max, Sum
@@ -247,4 +247,93 @@ class MemberStatsView(APIView):
                 "never_subscribed": live.filter(ever=False).count(),
                 "new_this_month": members.filter(created_at__gte=month_start).count(),
             }
-        )    
+        )  
+LIST_GROUPS = ("active", "expired", "new", "expiring", "checkins")
+
+
+class MemberListView(APIView):
+    """The members behind each dashboard card, with phone and plan details."""
+
+    permission_classes = [HasGymAccess]
+    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    def get(self, request):
+        gym = request.gym
+        today = gym_today(gym)
+        group = request.query_params.get("group")
+        if group not in LIST_GROUPS:
+            raise ValidationError({"group": f"Use one of: {', '.join(LIST_GROUPS)}."})
+
+        subs = MemberSubscription.objects.filter(
+            gym=gym, member=OuterRef("pk"), is_cancelled=False
+        )
+        members = Member.objects.filter(gym=gym).annotate(
+            latest_end=Max(
+                "subscriptions__end_date", filter=Q(subscriptions__is_cancelled=False)
+            )
+        )
+
+        if group == "active":
+            members = members.filter(is_active=True).filter(
+                Exists(subs.filter(start_date__lte=today, end_date__gte=today))
+            )
+        elif group == "expired":
+            ever = MemberSubscription.objects.filter(gym=gym, member=OuterRef("pk"))
+            members = members.filter(is_active=True).filter(
+                ~Exists(subs.filter(end_date__gte=today)), Exists(ever)
+            )
+        elif group == "new":
+            try:
+                tz = ZoneInfo(gym.settings.timezone)
+            except (ObjectDoesNotExist, ZoneInfoNotFoundError):
+                tz = ZoneInfo("UTC")
+            month_start = datetime.combine(today.replace(day=1), time.min, tzinfo=tz)
+            members = members.filter(created_at__gte=month_start)
+        elif group == "expiring":
+            low = int_param(request, "min_days", 3, 0, 90)
+            high = int_param(request, "max_days", 5, 0, 90)
+            if low > high:
+                raise ValidationError({"min_days": "Must not be above max_days."})
+            members = members.filter(
+                is_active=True,
+                latest_end__gte=today + timedelta(days=low),
+                latest_end__lte=today + timedelta(days=high),
+            )
+        else:  # checkins today
+            visited = Attendance.objects.filter(gym=gym, date=today).values("member_id")
+            members = members.filter(id__in=visited)
+
+        members = list(members.order_by("full_name")[:200])
+        ids = [m.id for m in members]
+
+        latest_sub = {}
+        for sub in MemberSubscription.objects.filter(
+            gym=gym, member_id__in=ids, is_cancelled=False
+        ).order_by("member_id", "-end_date"):
+            latest_sub.setdefault(sub.member_id, sub)
+        last_visit = dict(
+            Attendance.objects.filter(gym=gym, member_id__in=ids)
+            .values_list("member_id")
+            .annotate(last=Max("date"))
+        )
+
+        rows = []
+        for m in members:
+            sub = latest_sub.get(m.id)
+            last = last_visit.get(m.id)
+            rows.append(
+                {
+                    "member": m.id,
+                    "full_name": m.full_name,
+                    "phone": m.phone,
+                    "is_active": m.is_active,
+                    "plan_name": sub.plan_name if sub else None,
+                    "end_date": sub.end_date.isoformat() if sub else None,
+                    "days_left": (sub.end_date - today).days if sub else None,
+                    "last_visit": last.isoformat() if last else None,
+                }
+            )
+        if group == "expiring":
+            rows.sort(key=lambda r: r["end_date"])
+        return Response({"group": group, "count": len(rows), "results": rows})      
+    

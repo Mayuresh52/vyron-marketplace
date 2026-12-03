@@ -13,6 +13,7 @@ import NewMember from "./pages/NewMember";
 import Plans from "./pages/Plans";
 import Register from "./pages/Register";
 import Staff from "./pages/Staff";
+import MemberList from "./pages/MemberList";
 
 const FRONT_DESK = ["owner", "receptionist"];
 const MEMBER_READ = ["owner", "receptionist", "trainer"];
@@ -92,6 +93,10 @@ export default function App() {
           path="/plans"
           element={<FrontDesk><Plans /></FrontDesk>}
         />
+        <Route
+          path="/lists/:group"
+          element={<FrontDesk><MemberList /></FrontDesk>}
+        />        
         <Route
           path="/workouts"
           element={<MemberRead><Workouts /></MemberRead>}

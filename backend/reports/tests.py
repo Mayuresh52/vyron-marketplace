@@ -354,4 +354,91 @@ class MemberStatsTests(TestCase):
         self.assertEqual(self.client.get(self.URL).status_code, 200)
         self.client.force_login(make_user("tr@example.com", self.gym_a, "trainer"))
         self.assertEqual(self.client.get(self.URL).status_code, 403)
-        self.assertIn(APIClient().get(self.URL).status_code, (401, 403))            
+        self.assertIn(APIClient().get(self.URL).status_code, (401, 403)) 
+class MemberListTests(TestCase):
+    URL = "/api/reports/member-list/"
+
+    def setUp(self):
+        self.gym_a = make_gym("Gym A")
+        self.gym_b = make_gym("Gym B")
+        self.owner_a = make_user("owner-a@example.com", self.gym_a, "owner")
+        self.plan = MembershipPlan.objects.create(
+            gym=self.gym_a, name="Monthly", duration_days=30, price="1500.00"
+        )
+        self.today = gym_today(self.gym_a)
+        self.client = APIClient()
+        self.client.force_login(self.owner_a)
+
+    def member(self, n, gym=None, **kwargs):
+        return Member.objects.create(
+            gym=gym or self.gym_a, full_name=f"M{n}", phone=f"98765432{n:02d}", **kwargs
+        )
+
+    def sub(self, member, start, end, cancelled=False):
+        return MemberSubscription.objects.create(
+            gym=member.gym, member=member, plan=self.plan, plan_name="Monthly",
+            price="1500.00",
+            start_date=self.today + timedelta(days=start),
+            end_date=self.today + timedelta(days=end),
+            is_cancelled=cancelled,
+        )
+
+    def ids(self, group, **params):
+        response = self.client.get(self.URL, {"group": group, **params})
+        self.assertEqual(response.status_code, 200)
+        return {r["member"] for r in response.json()["results"]}
+
+    def test_expiring_range_uses_latest_plan(self):
+        m1, m2, m3, m4, m5 = (self.member(n) for n in range(1, 6))
+        self.sub(m1, -26, 4)               # in range
+        self.sub(m2, -29, 1)               # too soon
+        self.sub(m3, -21, 9)               # too far
+        self.sub(m4, -26, 4, cancelled=True)
+        self.sub(m5, -26, 4)
+        self.sub(m5, 5, 34)                # already renewed
+        self.assertEqual(self.ids("expiring"), {m1.id})
+        self.assertEqual(self.ids("expiring", min_days=0, max_days=2), {m2.id})
+
+    def test_active_and_expired_groups(self):
+        running, old, never = self.member(1), self.member(2), self.member(3)
+        self.sub(running, -5, 24)
+        self.sub(old, -60, -31)
+        self.assertEqual(self.ids("active"), {running.id})
+        self.assertEqual(self.ids("expired"), {old.id})
+
+    def test_new_this_month(self):
+        new, old = self.member(1), self.member(2)
+        Member.objects.filter(pk=old.pk).update(created_at="2020-01-01T00:00:00Z")
+        self.assertEqual(self.ids("new"), {new.id})
+
+    def test_checkins_today(self):
+        a, b = self.member(1), self.member(2)
+        Attendance.objects.create(gym=self.gym_a, member=a, date=self.today)
+        Attendance.objects.create(gym=self.gym_a, member=b, date=self.today - timedelta(days=1))
+        self.assertEqual(self.ids("checkins"), {a.id})
+
+    def test_row_details(self):
+        m = self.member(1)
+        self.sub(m, -26, 4)
+        Attendance.objects.create(gym=self.gym_a, member=m, date=self.today - timedelta(days=2))
+        row = self.client.get(self.URL, {"group": "expiring"}).json()["results"][0]
+        self.assertEqual(row["phone"], m.phone)
+        self.assertEqual(row["plan_name"], "Monthly")
+        self.assertEqual(row["days_left"], 4)
+        self.assertEqual(row["last_visit"], (self.today - timedelta(days=2)).isoformat())
+
+    def test_other_gyms_are_never_listed(self):
+        other = self.member(1, gym=self.gym_b)
+        self.sub(other, -26, 4)
+        for group in ("active", "expiring", "new"):
+            self.assertEqual(self.ids(group), set(), group)
+
+    def test_bad_group_and_roles(self):
+        self.assertEqual(self.client.get(self.URL, {"group": "x"}).status_code, 400)
+        self.assertEqual(self.client.get(self.URL).status_code, 400)
+        self.assertEqual(self.client.get(self.URL, {"group": "expiring", "min_days": "9", "max_days": "2"}).status_code, 400)
+        self.client.force_login(make_user("rec@example.com", self.gym_a, "receptionist"))
+        self.assertEqual(self.client.get(self.URL, {"group": "active"}).status_code, 200)
+        self.client.force_login(make_user("tr@example.com", self.gym_a, "trainer"))
+        self.assertEqual(self.client.get(self.URL, {"group": "active"}).status_code, 403)
+        self.assertIn(APIClient().get(self.URL).status_code, (401, 403))                   

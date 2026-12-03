@@ -1,46 +1,141 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import {
+  Activity,
+  AlertCircle,
+  CalendarCheck,
+  CheckCircle2,
+  CreditCard,
+  ScanLine,
+  UserPlus,
+  Users,
+  Wallet,
+  Hourglass,
+} from "lucide-react";
 import { api, errorText } from "../api";
 import { useAuth } from "../AuthContext";
 import { formatDate, formatMoney } from "../format";
 
-const METHOD_LABEL = { cash: "Cash", upi: "UPI", bank_transfer: "Bank transfer" };
+const iso = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-function Stat({ label, value, hint }) {
-  return (
-    <div className="rounded-2xl bg-slate-800/50 p-4">
-      <p className="text-xs uppercase text-slate-400">{label}</p>
-      <p className="mt-1 text-2xl font-bold text-emerald-400">{value}</p>
-      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
-    </div>
+function lastDays(n) {
+  const days = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    days.push({ key: iso(d), label: d.toLocaleDateString("en-IN", { weekday: "short" }) });
+  }
+  return days;
+}
+
+function initials(name) {
+  return (name || "?").split(" ").filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("");
+}
+
+const TONES = {
+  emerald: "bg-emerald-500/15 text-emerald-400",
+  blue: "bg-sky-500/15 text-sky-400",
+  amber: "bg-amber-500/15 text-amber-400",
+  rose: "bg-rose-500/15 text-rose-400",
+  violet: "bg-violet-500/15 text-violet-400",
+};
+
+const BADGES = {
+  amber: "bg-amber-500/15 text-amber-400",
+  red: "bg-red-500/15 text-red-400",
+  slate: "bg-slate-700 text-slate-300",
+};
+// Show members whose plan ends between these many days from today.
+const EXPIRY_MIN_DAYS = 3;
+const EXPIRY_MAX_DAYS = 5;
+function Stat({ icon: Icon, tone, label, value, hint, to }) {
+  const body = (
+    <>
+      <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${TONES[tone]}`}>
+        <Icon size={20} />
+      </span>
+      <p className="mt-4 text-xs font-medium uppercase tracking-wide text-slate-400">{label}</p>
+      <p className="mt-1 text-3xl font-bold text-slate-100">{value}</p>
+      <p className="mt-1 text-xs text-slate-500">{hint}</p>
+    </>
+  );
+  const style = "bg-slate-800/50 lift block p-5";
+  return to ? (
+    <Link to={to} className={style}>{body}</Link>
+  ) : (
+    <div className={style}>{body}</div>
   );
 }
 
-function MemberRows({ title, rows, empty, right }) {
+function BarChart({ title, total, data, format }) {
+  const max = Math.max(...data.map((d) => d.value), 1);
   return (
-    <section className="space-y-3">
-      <h2 className="text-sm font-semibold uppercase text-slate-400">{title}</h2>
+    <section className="bg-slate-800/50 p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-sm text-slate-400">{title}</h2>
+          <p className="mt-1 text-2xl font-bold text-slate-100">{total}</p>
+        </div>
+        <span className="rounded-full bg-slate-700 px-2 py-0.5 text-xs text-slate-300">Last 7 days</span>
+      </div>
+      <div className="mt-6 flex h-40 items-end gap-2">
+        {data.map((d) => (
+          <div key={d.key} className="flex h-full flex-1 flex-col justify-end gap-2" title={format(d.value)}>
+            <div
+              className="w-full rounded-t-md bg-emerald-500/80 transition-all duration-500 hover:bg-emerald-400"
+              style={{ height: `${Math.max((d.value / max) * 100, d.value ? 4 : 1.5)}%` }}
+            />
+            <span className="text-center text-xs text-slate-500">{d.label}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Alerts({ title, rows, empty, badge, badgeTone, sub }) {
+  return (
+    <section className="bg-slate-800/50 p-5">
+      <h2 className="text-sm font-semibold text-slate-100">{title}</h2>
       {rows.length === 0 ? (
-        <p className="text-slate-400">{empty}</p>
+        <div className="mt-4 flex items-center gap-3 text-sm text-slate-400">
+          <CheckCircle2 size={18} className="text-emerald-400" />
+          {empty}
+        </div>
       ) : (
-        <ul className="space-y-2">
-          {rows.map((r) => (
+        <ul className="mt-3 divide-y divide-slate-700">
+          {rows.slice(0, 5).map((r) => (
             <li key={r.member}>
-              <Link
-                to={`/members/${r.member}`}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-800/50 p-3 hover:bg-slate-800"
-              >
-                <div>
-                  <p className="font-semibold">{r.full_name}</p>
-                  <p className="text-sm text-slate-400">{r.phone}</p>
+              <Link to={`/members/${r.member}`} className="flex items-center gap-3 py-3 transition-colors duration-150 hover:text-emerald-400">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-700 text-xs font-semibold text-slate-200">
+                  {initials(r.full_name)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{r.full_name}</p>
+                  <p className="truncate text-xs text-slate-400">{sub(r)}</p>
                 </div>
-                <p className="text-sm text-slate-300">{right(r)}</p>
+                <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${BADGES[badgeTone]}`}>{badge(r)}</span>
               </Link>
             </li>
           ))}
         </ul>
       )}
     </section>
+  );
+}
+
+function Skeletons() {
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-36" />)}
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="skeleton h-64" />
+        <div className="skeleton h-64" />
+      </div>
+    </div>
   );
 }
 
@@ -51,14 +146,17 @@ function DeskOverview({ role }) {
 
   useEffect(() => {
     let cancelled = false;
+    const days = lastDays(7);
+    const range = `date_from=${days[0].key}&date_to=${days[6].key}`;
     Promise.all([
       api("/reports/members/"),
-      api("/reports/attendance/"),
+      api(`/reports/attendance/?${range}`),
       api("/reports/renewals/"),
+      isOwner ? api(`/reports/revenue/?${range}&group=day`) : null,
       isOwner ? api("/reports/revenue/") : null,
     ])
-      .then(([members, attendance, renewals, revenue]) => {
-        if (!cancelled) setData({ members, attendance, renewals, revenue });
+      .then(([members, attendance, renewals, week, month]) => {
+        if (!cancelled) setData({ days, members, attendance, renewals, week, month });
       })
       .catch((err) => {
         if (!cancelled) setError(errorText(err));
@@ -69,63 +167,95 @@ function DeskOverview({ role }) {
   }, [isOwner]);
 
   if (error) return <p className="text-sm text-red-400">{error}</p>;
-  if (!data) return <p className="text-slate-400">Loading...</p>;
+  if (!data) return <Skeletons />;
 
-  const { members, attendance, renewals, revenue } = data;
+  const { days, members, attendance, renewals, week, month } = data;
+  const expiringSoon = renewals.ending_soon.filter(
+    (r) => r.days_left >= EXPIRY_MIN_DAYS && r.days_left <= EXPIRY_MAX_DAYS
+  ).length;  
+  const attendanceBars = days.map((d) => ({
+    ...d,
+    value: attendance.per_day.find((r) => r.date === d.key)?.count || 0,
+  }));
+  const revenueBars = week
+    ? days.map((d) => ({ ...d, value: Number(week.by_period.find((r) => r.period === d.key)?.total || 0) }))
+    : [];
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Check-ins today" value={attendance.today_count} />
-        <Stat
-          label="Active plans"
-          value={members.with_active_subscription}
-          hint={`of ${members.active_members} members`}
-        />
-        <Stat label="New this month" value={members.new_this_month} />
-        <Stat
-          label="Not visited"
-          value={attendance.absent_count}
-          hint={`in ${attendance.absent_days}+ days`}
-        />
-        {isOwner && revenue && (
-          <>
-            <Stat
-              label="Revenue this month"
-              value={formatMoney(revenue.total)}
-              hint={`${revenue.count} payments, voids excluded`}
-            />
-            {revenue.by_method.map((m) => (
-              <Stat
-                key={m.method}
-                label={METHOD_LABEL[m.method] || m.method}
-                value={formatMoney(m.total)}
-              />
-            ))}
-          </>
-        )}
-        <Stat label="Expired plans" value={members.expired} />
-        <Stat label="Never subscribed" value={members.never_subscribed} />
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        <Stat to="/lists/checkins" icon={CalendarCheck} tone="blue" label="Check-ins today" value={attendance.today_count} hint="Today's attendance" />
+        <Stat to="/lists/active" icon={Users} tone="emerald" label="Active plans" value={members.with_active_subscription} hint={`of ${members.active_members} members`} />
+        <Stat to="/lists/expired" icon={AlertCircle} tone="rose" label="Expired plans" value={members.expired} hint="Require renewal" />
+        <Stat to="/lists/new" icon={UserPlus} tone="amber" label="New members" value={members.new_this_month} hint="This month" />
+        <Stat 
+          to={`/lists/expiring?min_days=${EXPIRY_MIN_DAYS}&max_days=${EXPIRY_MAX_DAYS}`}
+          icon={Hourglass}
+          tone="violet"
+          label="Expiring soon"
+          value={expiringSoon}
+          hint={`Ends in ${EXPIRY_MIN_DAYS}-${EXPIRY_MAX_DAYS} days`}
+        />      
       </div>
 
-      <MemberRows
-        title={`Plans ending in the next ${renewals.within_days} days`}
-        rows={renewals.ending_soon}
-        empty="Nobody is due for renewal soon."
-        right={(r) => `${r.plan_name} · ${r.days_left === 0 ? "ends today" : `${r.days_left} days left`}`}
-      />
-      <MemberRows
-        title="Recently expired"
-        rows={renewals.recently_expired}
-        empty="No recently expired plans."
-        right={(r) => `${r.plan_name} · ended ${formatDate(r.end_date)}`}
-      />
-      <MemberRows
-        title="Not visited recently"
-        rows={attendance.absent_members.slice(0, 10)}
-        empty="Everyone has visited recently."
-        right={(r) => (r.last_visit ? `Last visit ${formatDate(r.last_visit)}` : "Never visited")}
-      />
+      <div className="grid gap-4 lg:grid-cols-2">
+        {isOwner && (
+          <BarChart
+            title="Revenue this week"
+            total={formatMoney(week.total)}
+            data={revenueBars}
+            format={formatMoney}
+          />
+        )}
+        <BarChart
+          title="Check-ins this week"
+          total={`${attendance.total} check-ins`}
+          data={attendanceBars}
+          format={(v) => `${v} check-ins`}
+        />
+        {isOwner && (
+          <section className="bg-slate-800/50 p-5">
+            <h2 className="text-sm text-slate-400">Revenue this month</h2>
+            <p className="mt-1 text-2xl font-bold text-slate-100">{formatMoney(month.total)}</p>
+            <p className="text-xs text-slate-500">{month.count} payments, voids excluded</p>
+            <ul className="mt-4 space-y-2">
+              {month.by_method.map((m) => (
+                <li key={m.method} className="flex justify-between text-sm">
+                  <span className="capitalize text-slate-400">{m.method.replace("_", " ")}</span>
+                  <span className="font-medium">{formatMoney(m.total)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Alerts
+          title="Plans ending soon"
+          rows={renewals.ending_soon}
+          empty="Nobody is due for renewal soon."
+          badge={(r) => (r.days_left === 0 ? "Ends today" : `${r.days_left}d left`)}
+          badgeTone="amber"
+          sub={(r) => `${r.plan_name} · ends ${formatDate(r.end_date)}`}
+        />
+        <Alerts
+          title="Recently expired"
+          rows={renewals.recently_expired}
+          empty="No recently expired plans."
+          badge={() => "Expired"}
+          badgeTone="red"
+          sub={(r) => `${r.plan_name} · ended ${formatDate(r.end_date)}`}
+        />
+        <Alerts
+          title="Not visited recently"
+          rows={attendance.absent_members}
+          empty="Everyone has visited recently."
+          badge={() => "Inactive"}
+          badgeTone="slate"
+          sub={(r) => (r.last_visit ? `Last visit ${formatDate(r.last_visit)}` : "No attendance recorded")}
+        />
+      </div>
     </div>
   );
 }
@@ -150,26 +280,29 @@ function TrainerHome() {
 
   return (
     <section className="space-y-3">
-      <h2 className="text-sm font-semibold uppercase text-slate-400">
+      <h2 className="text-sm font-semibold text-slate-400">
         My members{members ? ` (${members.length})` : ""}
       </h2>
       {error && <p className="text-sm text-red-400">{error}</p>}
-      {!members && !error && <p className="text-slate-400">Loading...</p>}
+      {!members && !error && <div className="skeleton h-20" />}
       {members && members.length === 0 && (
-        <p className="text-slate-400">
+        <div className="bg-slate-800/50 flex items-center gap-3 p-5 text-slate-400">
+          <Users size={20} />
           No members are assigned to you yet. Ask the gym owner or front desk to assign some.
-        </p>
+        </div>
       )}
       {members && members.length > 0 && (
-        <ul className="space-y-3">
+        <ul className="grid gap-3 sm:grid-cols-2">
           {members.map((m) => (
             <li key={m.id}>
-              <Link
-                to={`/members/${m.id}`}
-                className="block rounded-2xl bg-slate-800/50 p-4 hover:bg-slate-800"
-              >
-                <p className="font-semibold">{m.full_name}</p>
-                <p className="text-sm text-slate-400">{m.phone}</p>
+              <Link to={`/members/${m.id}`} className="bg-slate-800/50 flex items-center gap-3 p-4">
+                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-500/15 text-sm font-semibold text-emerald-400">
+                  {initials(m.full_name)}
+                </span>
+                <div>
+                  <p className="font-semibold">{m.full_name}</p>
+                  <p className="text-sm text-slate-400">{m.phone}</p>
+                </div>
               </Link>
             </li>
           ))}
@@ -179,13 +312,49 @@ function TrainerHome() {
   );
 }
 
+function QuickAction({ to, icon: Icon, label, primary }) {
+  return (
+    <Link
+      to={to}
+      className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors duration-150 ${
+        primary
+          ? "bg-emerald-500 text-slate-900 hover:bg-emerald-400"
+          : "border border-slate-700 text-slate-200 hover:bg-slate-800"
+      }`}
+    >
+      <Icon size={16} />
+      {label}
+    </Link>
+  );
+}
+
 export default function Dashboard() {
   const { session } = useAuth();
   const { user, gym, role } = session;
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const today = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
+  const firstName = (user.full_name || "").split(" ")[0];
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-emerald-400">Welcome, {user.full_name}</h1>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-100">{greeting}, {firstName} 👋</h1>
+          <p className="mt-1 text-slate-400">Here's what's happening at your gym today.</p>
+          <p className="mt-2 text-xs text-slate-500">
+            <span className="capitalize">{role}</span> · {today}
+          </p>
+        </div>
+        {gym && role !== "trainer" && (
+          <div className="flex flex-wrap gap-2">
+            <QuickAction to="/members/new" icon={UserPlus} label="Add Member" primary />
+            <QuickAction to="/checkin" icon={ScanLine} label="Check In" />
+            {role === "owner" && <QuickAction to="/plans" icon={CreditCard} label="Create Plan" />}
+          </div>
+        )}
+      </header>
+
       {!gym ? (
         <p className="text-amber-400">Your account is not linked to an active gym.</p>
       ) : role === "trainer" ? (

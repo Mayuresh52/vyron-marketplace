@@ -9,6 +9,7 @@ const NAV = [
   { to: "/plans", label: "Plans", roles: ["owner", "receptionist"] },
   { to: "/import", label: "Import", roles: ["owner"] },
   { to: "/staff", label: "Staff", roles: ["owner"] },
+  { to: "/workouts", label: "Workouts", roles: ["owner", "receptionist", "trainer"] },  
 ];
 
 const sideLink = ({ isActive }) =>
@@ -26,8 +27,11 @@ const bottomLink = ({ isActive }) =>
 export default function Layout() {
   const { session, logout } = useAuth();
   const { user, gym, role } = session;
-  const items = NAV.filter((item) => item.roles.includes(role));
-
+  const items = NAV.filter((item) => item.roles.includes(role)).map((item) =>
+    role === "trainer" && item.to === "/members"
+      ? { ...item, label: "My members" }
+      : item
+  );
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 md:flex">
       <aside className="hidden border-r border-slate-800 p-4 md:flex md:w-60 md:flex-col md:justify-between">

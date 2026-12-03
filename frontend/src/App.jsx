@@ -1,4 +1,4 @@
-
+import Workouts from "./pages/Workouts";
 import AcceptInvitation from "./pages/AcceptInvitation";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./AuthContext";
@@ -92,6 +92,10 @@ export default function App() {
           path="/plans"
           element={<FrontDesk><Plans /></FrontDesk>}
         />
+        <Route
+          path="/workouts"
+          element={<MemberRead><Workouts /></MemberRead>}
+        />        
 
         <Route
           path="/import"

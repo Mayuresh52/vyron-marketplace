@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import WorkoutPanel from "../components/WorkoutPanel";
 import { Link, useParams } from "react-router-dom";
 import { api, errorText } from "../api";
 import { useAuth } from "../AuthContext";
@@ -156,11 +157,107 @@ function PayPanel({ member, subscriptions, onDone }) {
     </form>
   );
 }
+function TrainerPanel({ member }) {
+  const [assignment, setAssignment] = useState(undefined); // undefined = loading
+  const [trainers, setTrainers] = useState([]);
+  const [trainerId, setTrainerId] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [reload, setReload] = useState(0);
 
+  useEffect(() => {
+    let cancelled = false;
+    const list = (data) => (Array.isArray(data) ? data : data.results);
+    Promise.all([
+      api(`/trainer-assignments/?member=${member.id}&is_active=true`),
+      api("/trainer-assignments/trainers/"),
+    ])
+      .then(([assigned, trainerList]) => {
+        if (cancelled) return;
+        setAssignment(list(assigned)[0] || null);
+        setTrainers(trainerList);
+        setError("");
+      })
+      .catch((err) => {
+        if (!cancelled) setError(errorText(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [member.id, reload]);
+
+  async function assign(event) {
+    event.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      await api("/trainer-assignments/", {
+        method: "POST",
+        body: { member: member.id, trainer: Number(trainerId) },
+      });
+      setTrainerId("");
+      setReload((n) => n + 1);
+    } catch (err) {
+      setError(errorText(err));
+    }
+    setBusy(false);
+  }
+
+  async function unassign() {
+    if (!window.confirm(`Remove ${assignment.trainer_email} as this member's trainer?`)) return;
+    setError("");
+    try {
+      await api(`/trainer-assignments/${assignment.id}/unassign/`, { method: "POST" });
+      setReload((n) => n + 1);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  return (
+    <section className="space-y-3 rounded-2xl bg-slate-800/50 p-4">
+      <h2 className="font-semibold">Trainer</h2>
+      {error && <p className="text-sm text-red-400">{error}</p>}
+      {assignment === undefined ? (
+        <p className="text-slate-400">Loading...</p>
+      ) : assignment ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p>{assignment.trainer_email}</p>
+          <button onClick={unassign} className="text-sm text-slate-400 hover:text-red-400">
+            Unassign
+          </button>
+        </div>
+      ) : !member.is_active ? (
+        <p className="text-slate-400">No trainer assigned.</p>
+      ) : trainers.length === 0 ? (
+        <p className="text-slate-400">No trainers yet. Invite one on the Staff page.</p>
+      ) : (
+        <form onSubmit={assign} className="space-y-3">
+          <SelectField label="Assign a trainer" required value={trainerId} onChange={(e) => setTrainerId(e.target.value)}>
+            <option value="">Choose a trainer</option>
+            {trainers.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.email}
+              </option>
+            ))}
+          </SelectField>
+          <button
+            type="submit"
+            disabled={busy}
+            className="rounded-lg bg-emerald-500 px-4 py-2 font-semibold text-slate-900 hover:bg-emerald-400 disabled:opacity-50"
+          >
+            {busy ? "Saving..." : "Assign"}
+          </button>
+        </form>
+      )}
+    </section>
+  );
+}
 export default function MemberDetail() {
   const { id } = useParams();
   const { session } = useAuth();
   const isOwner = session.role === "owner";
+  const canDesk = session.role !== "trainer"; // owner or receptionist
 
   const [member, setMember] = useState(null);
   const [subs, setSubs] = useState(null);
@@ -176,9 +273,9 @@ export default function MemberDetail() {
     let cancelled = false;
     Promise.all([
       api(`/members/${id}/`),
-      api(`/subscriptions/?member=${id}`),
-      api(`/payments/?member=${id}`),
-      api("/plans/"),
+      canDesk ? api(`/subscriptions/?member=${id}`) : { results: [] },
+      canDesk ? api(`/payments/?member=${id}`) : { results: [], count: 0 },
+      canDesk ? api("/plans/") : [],
     ])
       .then(([memberData, subData, payData, planData]) => {
         if (cancelled) return;
@@ -196,7 +293,7 @@ export default function MemberDetail() {
     return () => {
       cancelled = true;
     };
-  }, [id, reload]);
+}, [id, reload, canDesk]);
 
   function refresh(message) {
     setNotice(message || "");
@@ -270,7 +367,10 @@ export default function MemberDetail() {
 
       {notice && <p className="rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-400">{notice}</p>}
       {error && <p className="text-sm text-red-400">{error}</p>}
-
+      {canDesk && <TrainerPanel member={member} />}
+      <WorkoutPanel member={member} role={session.role} />
+      {canDesk && (
+      <div className="space-y-6">
       <div className="flex flex-wrap gap-3">
         {member.is_active && (
           <button
@@ -379,6 +479,8 @@ export default function MemberDetail() {
           </p>
         )}
       </section>
+      </div>
+      )}
     </div>
   );
 }

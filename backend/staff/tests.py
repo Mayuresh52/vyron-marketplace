@@ -1,4 +1,3 @@
-
 import hashlib
 from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
@@ -293,43 +292,43 @@ class StaffApiTests(TestCase):
     # INVITATION ACCEPTANCE
     # --------------------------------------------------
 
-def test_new_user_can_accept_invitation(self):
-    make_invitation(
-        self.gym_a,
-        self.owner_a,
-        email="newstaff@example.com",
-        role=Invitation.Role.TRAINER,
-    )
+    def test_new_user_can_accept_invitation(self):
+        make_invitation(
+            self.gym_a,
+            self.owner_a,
+            email="newstaff@example.com",
+            role=Invitation.Role.TRAINER,
+        )
 
-    client = APIClient()
+        client = APIClient()
 
-    response = client.post(
-        ACCEPT_URL,
-        {
-            "token": "test-invitation-token",
-            "full_name": "New Trainer",
-            "password": PASSWORD,
-        },
-        format="json",
-    )
+        response = client.post(
+            ACCEPT_URL,
+            {
+                "token": "test-invitation-token",
+                "full_name": "New Trainer",
+                "password": PASSWORD,
+            },
+            format="json",
+        )
 
-    self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 200)
 
-    user = User.objects.get(email="newstaff@example.com")
+        user = User.objects.get(email="newstaff@example.com")
 
-    membership = GymMembership.objects.get(
-        user=user,
-        gym=self.gym_a,
-    )
+        membership = GymMembership.objects.get(
+            user=user,
+            gym=self.gym_a,
+        )
 
-    self.assertEqual(membership.role, "trainer")
-    self.assertTrue(membership.is_active)
+        self.assertEqual(membership.role, "trainer")
+        self.assertTrue(membership.is_active)
 
-    invitation = Invitation.objects.get(
-        email="newstaff@example.com"
-    )
+        invitation = Invitation.objects.get(
+            email="newstaff@example.com"
+        )
 
-    self.assertIsNotNone(invitation.accepted_at)
+        self.assertIsNotNone(invitation.accepted_at)
 
     def test_existing_user_must_log_in_before_accepting(self):
         existing_user = make_user(
@@ -481,27 +480,27 @@ def test_new_user_can_accept_invitation(self):
 
         self.assertEqual(response.status_code, 400)
 
-def test_new_user_requires_full_name_and_password(self):
-    make_invitation(
-        self.gym_a,
-        self.owner_a,
-    )
+    def test_new_user_requires_full_name_and_password(self):
+        make_invitation(
+            self.gym_a,
+            self.owner_a,
+        )
 
-    client = APIClient()
+        client = APIClient()
 
-    response = client.post(
-        ACCEPT_URL,
-        {"token": "test-invitation-token"},
-        format="json",
-    )
+        response = client.post(
+            ACCEPT_URL,
+            {"token": "test-invitation-token"},
+            format="json",
+        )
 
-    self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.status_code, 400)
 
-    self.assertFalse(
-        User.objects.filter(
-            email="staff@example.com"
-        ).exists()
-    )
+        self.assertFalse(
+            User.objects.filter(
+                email="staff@example.com"
+            ).exists()
+        )
     def test_user_with_active_membership_in_another_gym_is_rejected(self):
         existing_user = make_user(
             "existing@example.com",

@@ -1,15 +1,20 @@
+from collections import defaultdict
+from datetime import timedelta
 from decimal import Decimal
 
-from django.db.models import Count, Sum
+from django.db.models import Count, Max, Sum
 from django.db.models.functions import TruncDay, TruncMonth, TruncWeek
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from attendance.models import Attendance
 from gyms.models import GymMembership
 from gyms.params import date_param
 from gyms.tenancy import HasGymAccess
 from gyms.timeutils import gym_today
+from members.models import Member
+from memberships.models import MemberSubscription
 from payments.models import Payment
 
 Role = GymMembership.Role
@@ -76,3 +81,125 @@ class RevenueReportView(APIView):
                 ],
             }
         )
+def int_param(request, name, default, low, high):
+    raw = request.query_params.get(name)
+    if raw is None:
+        return default
+    if not raw.isdigit() or not (low <= int(raw) <= high):
+        raise ValidationError({name: f"Use a whole number from {low} to {high}."})
+    return int(raw)
+
+
+class AttendanceReportView(APIView):
+    """Check-ins per day, today's count, busiest weekdays, absent members."""
+
+    permission_classes = [HasGymAccess]
+    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    def get(self, request):
+        today = gym_today(request.gym)
+        date_from = date_param(request, "date_from") or today - timedelta(days=29)
+        date_to = date_param(request, "date_to") or today
+        if date_from > date_to:
+            raise ValidationError({"date_from": "Must not be after date_to."})
+        if (date_to - date_from).days > MAX_DAYS:
+            raise ValidationError("Choose a range of 10 years or less.")
+        absent_days = int_param(request, "absent_days", 14, 1, 365)
+
+        checkins = Attendance.objects.filter(
+            gym=request.gym, date__gte=date_from, date__lte=date_to
+        )
+        per_day = list(
+            checkins.values("date").annotate(count=Count("id")).order_by("date")
+        )
+        weekdays = defaultdict(int)
+        for row in per_day:
+            weekdays[row["date"].strftime("%A")] += row["count"]
+        busiest = sorted(weekdays.items(), key=lambda kv: -kv[1])
+
+        # Active members with no visit in the last `absent_days` days.
+        cutoff = today - timedelta(days=absent_days)
+        last_visit = dict(
+            Attendance.objects.filter(gym=request.gym)
+            .values_list("member_id")
+            .annotate(last=Max("date"))
+        )
+        absent = []
+        for member in Member.objects.filter(gym=request.gym, is_active=True):
+            last = last_visit.get(member.id)
+            if last is None or last < cutoff:
+                absent.append(
+                    {
+                        "member": member.id,
+                        "full_name": member.full_name,
+                        "phone": member.phone,
+                        "last_visit": last.isoformat() if last else None,
+                    }
+                )
+        absent.sort(key=lambda r: (r["last_visit"] or ""))
+
+        return Response(
+            {
+                "date_from": date_from.isoformat(),
+                "date_to": date_to.isoformat(),
+                "today_count": Attendance.objects.filter(
+                    gym=request.gym, date=today
+                ).count(),
+                "total": sum(r["count"] for r in per_day),
+                "per_day": [
+                    {"date": r["date"].isoformat(), "count": r["count"]} for r in per_day
+                ],
+                "busiest_weekdays": [{"weekday": d, "count": c} for d, c in busiest],
+                "absent_days": absent_days,
+                "absent_count": len(absent),
+                "absent_members": absent[:50],
+            }
+        )
+
+
+class RenewalReportView(APIView):
+    """Members whose latest subscription ends soon or ended recently."""
+
+    permission_classes = [HasGymAccess]
+    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    def get(self, request):
+        today = gym_today(request.gym)
+        within = int_param(request, "within_days", 7, 1, 90)
+        recent = int_param(request, "recent_days", 30, 1, 365)
+
+        subs = MemberSubscription.objects.filter(
+            gym=request.gym,
+            is_cancelled=False,
+            end_date__gte=today - timedelta(days=recent),
+            member__is_active=True,
+        ).select_related("member")
+
+        latest = {}
+        for sub in subs:
+            if sub.member_id not in latest or sub.end_date > latest[sub.member_id].end_date:
+                latest[sub.member_id] = sub
+
+        def row(sub):
+            return {
+                "member": sub.member_id,
+                "full_name": sub.member.full_name,
+                "phone": sub.member.phone,
+                "plan_name": sub.plan_name,
+                "end_date": sub.end_date.isoformat(),
+                "days_left": (sub.end_date - today).days,
+            }
+
+        ending = [s for s in latest.values() if today <= s.end_date <= today + timedelta(days=within)]
+        expired = [s for s in latest.values() if s.end_date < today]
+        ending.sort(key=lambda s: s.end_date)
+        expired.sort(key=lambda s: s.end_date, reverse=True)
+
+        return Response(
+            {
+                "within_days": within,
+                "recent_days": recent,
+                "ending_soon": [row(s) for s in ending],
+                "recently_expired": [row(s) for s in expired],
+            }
+        )    

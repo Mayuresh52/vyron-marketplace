@@ -1,6 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
-
+from attendance.models import Attendance
+from memberships.models import MemberSubscription, MembershipPlan
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -157,3 +158,119 @@ class RevenueReportTests(TestCase):
 
     def test_report_is_read_only(self):
         self.assertEqual(self.client.post(URL, {}, format="json").status_code, 405)
+class AttendanceAndRenewalReportTests(TestCase):
+    def setUp(self):
+        self.gym_a = make_gym("Gym A")
+        self.gym_b = make_gym("Gym B")
+        self.owner_a = make_user("owner-a@example.com", self.gym_a, "owner")
+        self.owner_b = make_user("owner-b@example.com", self.gym_b, "owner")
+        self.m1 = Member.objects.create(gym=self.gym_a, full_name="One", phone="9876543210")
+        self.m2 = Member.objects.create(gym=self.gym_a, full_name="Two", phone="9876543211")
+        self.mb = Member.objects.create(gym=self.gym_b, full_name="B", phone="9000000001")
+        self.plan = MembershipPlan.objects.create(
+            gym=self.gym_a, name="Monthly", duration_days=30, price="1500.00"
+        )
+        self.today = gym_today(self.gym_a)
+        self.client = APIClient()
+        self.client.force_login(self.owner_a)
+
+    def day(self, offset):
+        return self.today + timedelta(days=offset)
+
+    def visit(self, member, offset=0, gym=None):
+        return Attendance.objects.create(
+            gym=gym or self.gym_a, member=member, date=self.day(offset)
+        )
+
+    def sub(self, member, start, end, cancelled=False):
+        return MemberSubscription.objects.create(
+            gym=member.gym, member=member, plan=self.plan, plan_name="Monthly",
+            price="1500.00", start_date=self.day(start), end_date=self.day(end),
+            is_cancelled=cancelled,
+        )
+
+    # ---- attendance ----
+
+    def test_attendance_counts_and_today(self):
+        self.visit(self.m1, 0)
+        self.visit(self.m2, 0)
+        self.visit(self.m1, -1)
+        body = self.client.get("/api/reports/attendance/").json()
+        self.assertEqual(body["today_count"], 2)
+        self.assertEqual(body["total"], 3)
+        self.assertEqual({r["date"]: r["count"] for r in body["per_day"]},
+                         {self.day(0).isoformat(): 2, self.day(-1).isoformat(): 1})
+        self.assertEqual(sum(r["count"] for r in body["busiest_weekdays"]), 3)
+
+    def test_absent_members(self):
+        self.visit(self.m1, -20)
+        self.visit(self.m2, -1)
+        body = self.client.get("/api/reports/attendance/").json()
+        self.assertEqual([r["member"] for r in body["absent_members"]], [self.m1.id])
+        self.m1.is_active = False
+        self.m1.save()
+        body = self.client.get("/api/reports/attendance/").json()
+        self.assertEqual(body["absent_count"], 0)
+
+    def test_never_visited_counts_as_absent(self):
+        body = self.client.get("/api/reports/attendance/").json()
+        self.assertEqual(body["absent_count"], 2)
+        self.assertIsNone(body["absent_members"][0]["last_visit"])
+
+    def test_attendance_isolation(self):
+        self.visit(self.mb, 0, gym=self.gym_b)
+        body = self.client.get("/api/reports/attendance/").json()
+        self.assertEqual(body["today_count"], 0)
+        self.assertEqual(body["total"], 0)
+
+    def test_attendance_bad_params(self):
+        self.assertEqual(self.client.get("/api/reports/attendance/", {"absent_days": "x"}).status_code, 400)
+        self.assertEqual(self.client.get("/api/reports/attendance/", {"date_from": "bad"}).status_code, 400)
+
+    # ---- renewals ----
+
+    def test_ending_soon_and_recently_expired(self):
+        self.sub(self.m1, -25, 3)    # ends in 3 days
+        self.sub(self.m2, -40, -5)   # ended 5 days ago
+        body = self.client.get("/api/reports/renewals/").json()
+        self.assertEqual([r["member"] for r in body["ending_soon"]], [self.m1.id])
+        self.assertEqual(body["ending_soon"][0]["days_left"], 3)
+        self.assertEqual([r["member"] for r in body["recently_expired"]], [self.m2.id])
+
+    def test_member_with_later_subscription_is_not_listed(self):
+        self.sub(self.m1, -25, 3)
+        self.sub(self.m1, 4, 33)     # already renewed
+        body = self.client.get("/api/reports/renewals/").json()
+        self.assertEqual(body["ending_soon"], [])
+
+    def test_cancelled_and_far_away_subscriptions_are_ignored(self):
+        self.sub(self.m1, -25, 3, cancelled=True)
+        self.sub(self.m2, 0, 29)
+        body = self.client.get("/api/reports/renewals/").json()
+        self.assertEqual(body["ending_soon"], [])
+        self.assertEqual(body["recently_expired"], [])
+
+    def test_inactive_member_is_not_listed(self):
+        self.sub(self.m1, -25, 3)
+        self.m1.is_active = False
+        self.m1.save()
+        self.assertEqual(self.client.get("/api/reports/renewals/").json()["ending_soon"], [])
+
+    def test_renewals_isolation(self):
+        self.sub(self.mb, -25, 3)
+        body = self.client.get("/api/reports/renewals/").json()
+        self.assertEqual(body["ending_soon"], [])
+
+    def test_renewal_bad_params(self):
+        self.assertEqual(self.client.get("/api/reports/renewals/", {"within_days": "0"}).status_code, 400)
+
+    # ---- roles ----
+
+    def test_roles(self):
+        for url in ("/api/reports/attendance/", "/api/reports/renewals/"):
+            rec = make_user(f"rec{url.count('a')}@example.com", self.gym_a, "receptionist")
+            self.client.force_login(rec)
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+            self.client.force_login(make_user(f"tr{url.count('a')}@example.com", self.gym_a, "trainer"))
+            self.assertEqual(self.client.get(url).status_code, 403, url)
+            self.assertIn(APIClient().get(url).status_code, (401, 403))        

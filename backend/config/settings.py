@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "member_imports",
     "staff",
     "trainers",
+    "workouts",
 
     
 ]

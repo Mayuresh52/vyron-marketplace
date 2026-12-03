@@ -132,7 +132,14 @@ class MemberApiTests(TestCase):
 
         trainer = make_user("trainer@example.com", self.gym_a, "trainer")
         self.client.force_login(trainer)
-        self.assertEqual(self.client.get(URL).status_code, 403)
+        # Trainers can read members (only assigned ones), but never write.
+        self.assertEqual(self.client.get(URL).status_code, 200)
+        self.assertEqual(
+            self.client.post(
+                URL, {"full_name": "By Trainer", "phone": "9222222222"}, format="json"
+            ).status_code,
+            403,
+        )
 
     def test_anonymous_is_rejected(self):
         self.assertIn(APIClient().get(URL).status_code, (401, 403))

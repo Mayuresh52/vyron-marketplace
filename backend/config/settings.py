@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     "attendance",
     "member_imports",
     "staff",
+    "trainers",
 
     
 ]

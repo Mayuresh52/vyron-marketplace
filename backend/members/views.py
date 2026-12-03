@@ -40,6 +40,15 @@ class MemberViewSet(TenantModelViewSet):
 
     def get_queryset(self):
         queryset = super().get_queryset()
+
+        # NEW: a trainer sees only members currently assigned to him.
+        if self.request.membership.role == Role.TRAINER:
+            queryset = queryset.filter(
+                trainer_assignments__trainer=self.request.membership,
+                trainer_assignments__is_active=True,
+            )
+
+        
         is_active = self.request.query_params.get("is_active")
 
         if is_active in ("true", "false"):

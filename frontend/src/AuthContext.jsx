@@ -15,10 +15,10 @@ export function AuthProvider({ children }) {
       .finally(() => setLoading(false));
   }, []);
 
-  async function login(email, password) {
+  async function login(email, password, role) {
     const data = await api("/auth/login/", {
       method: "POST",
-      body: { email, password },
+      body: { email, password, role },
     });
     setSession(data);
   }

@@ -3,11 +3,14 @@ import { Link, Navigate } from "react-router-dom";
 import { errorText } from "../api";
 import { useAuth } from "../AuthContext";
 import Field from "../components/Field";
+import SelectField from "../components/SelectField";
+
 
 export default function Login() {
   const { session, loading, login } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [role, setRole] = useState("");  
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -19,7 +22,7 @@ export default function Login() {
     setError("");
     setBusy(true);
     try {
-      await login(email, password); // success: session is set, we redirect above
+      await login(email, password, role); // success: session is set, we redirect above
     } catch (err) {
       setError(errorText(err));
       setBusy(false);
@@ -50,6 +53,17 @@ export default function Login() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
+        <SelectField
+          label="Role"
+          required
+          value={role}
+          onChange={(e) => setRole(e.target.value)}
+        >
+          <option value="">Choose your role</option>
+          <option value="owner">Owner</option>
+          <option value="receptionist">Receptionist</option>
+          <option value="trainer">Trainer</option>
+        </SelectField>
         <button
           type="submit"
           disabled={busy}

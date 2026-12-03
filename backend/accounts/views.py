@@ -48,15 +48,26 @@ class LoginView(APIView):
     def post(self, request):
         email = str(request.data.get("email", "")).strip().lower()
         password = request.data.get("password", "")
+        role = request.data.get("role")  # optional safety check, never a permission
         # authenticate() returns None for a wrong password OR an inactive user.
         user = authenticate(request, username=email, password=password)
+
+        if role is None:
+            message = "Invalid email or password."
+        else:
+            # One generic message for a wrong password OR a wrong role,
+            # so nobody can learn which role an email belongs to.
+            message = "Wrong login ID, password or role."
+
         if user is None:
-            return Response(
-                {"detail": "Invalid email or password."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response({"detail": message}, status=status.HTTP_400_BAD_REQUEST)
+
+        payload = build_session_payload(user)
+        if role is not None and payload["role"] != role:
+            return Response({"detail": message}, status=status.HTTP_400_BAD_REQUEST)
+
         login(request, user)  # creates the server-side session
-        return Response(build_session_payload(user))
+        return Response(payload)
 
 
 class LogoutView(APIView):

@@ -274,3 +274,84 @@ class AttendanceAndRenewalReportTests(TestCase):
             self.client.force_login(make_user(f"tr{url.count('a')}@example.com", self.gym_a, "trainer"))
             self.assertEqual(self.client.get(url).status_code, 403, url)
             self.assertIn(APIClient().get(url).status_code, (401, 403))        
+class MemberStatsTests(TestCase):
+    URL = "/api/reports/members/"
+
+    def setUp(self):
+        self.gym_a = make_gym("Gym A")
+        self.gym_b = make_gym("Gym B")
+        self.owner_a = make_user("owner-a@example.com", self.gym_a, "owner")
+        self.plan = MembershipPlan.objects.create(
+            gym=self.gym_a, name="Monthly", duration_days=30, price="1500.00"
+        )
+        self.today = gym_today(self.gym_a)
+        self.client = APIClient()
+        self.client.force_login(self.owner_a)
+
+    def member(self, n, gym=None, **kwargs):
+        return Member.objects.create(
+            gym=gym or self.gym_a, full_name=f"M{n}", phone=f"98765432{n:02d}", **kwargs
+        )
+
+    def sub(self, member, start, end, cancelled=False):
+        return MemberSubscription.objects.create(
+            gym=member.gym, member=member, plan=self.plan, plan_name="Monthly",
+            price="1500.00",
+            start_date=self.today + timedelta(days=start),
+            end_date=self.today + timedelta(days=end),
+            is_cancelled=cancelled,
+        )
+
+    def test_groups_add_up(self):
+        running = self.member(1)
+        self.sub(running, -5, 24)
+        future = self.member(2)
+        self.sub(future, 3, 32)
+        old = self.member(3)
+        self.sub(old, -60, -31)
+        self.member(4)  # never subscribed
+        cancelled = self.member(5)
+        self.sub(cancelled, -5, 24, cancelled=True)  # counts as expired
+        self.member(6, is_active=False)
+
+        body = self.client.get(self.URL).json()
+        self.assertEqual(body["total"], 6)
+        self.assertEqual(body["deactivated"], 1)
+        self.assertEqual(body["active_members"], 5)
+        self.assertEqual(body["with_active_subscription"], 1)
+        self.assertEqual(body["upcoming_only"], 1)
+        self.assertEqual(body["expired"], 2)
+        self.assertEqual(body["never_subscribed"], 1)
+        self.assertEqual(
+            body["with_active_subscription"] + body["upcoming_only"]
+            + body["expired"] + body["never_subscribed"],
+            body["active_members"],
+        )
+
+    def test_end_date_is_inclusive(self):
+        m = self.member(1)
+        self.sub(m, -29, 0)  # ends today, still active
+        self.assertEqual(self.client.get(self.URL).json()["with_active_subscription"], 1)
+
+    def test_new_this_month(self):
+        new = self.member(1)
+        old = self.member(2)
+        Member.objects.filter(pk=old.pk).update(created_at="2020-01-01T00:00:00Z")
+        body = self.client.get(self.URL).json()
+        self.assertEqual(body["new_this_month"], 1)
+        self.assertEqual(body["total"], 2)
+
+    def test_other_gyms_are_never_counted(self):
+        self.member(1)
+        other = self.member(2, gym=self.gym_b)
+        self.sub(other, -5, 24)
+        body = self.client.get(self.URL).json()
+        self.assertEqual(body["total"], 1)
+        self.assertEqual(body["with_active_subscription"], 0)
+
+    def test_roles(self):
+        self.client.force_login(make_user("rec@example.com", self.gym_a, "receptionist"))
+        self.assertEqual(self.client.get(self.URL).status_code, 200)
+        self.client.force_login(make_user("tr@example.com", self.gym_a, "trainer"))
+        self.assertEqual(self.client.get(self.URL).status_code, 403)
+        self.assertIn(APIClient().get(self.URL).status_code, (401, 403))            

@@ -1,7 +1,11 @@
 from collections import defaultdict
 from datetime import timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from datetime import datetime, time
 
+from django.core.exceptions import ObjectDoesNotExist
+from django.db.models import Exists, OuterRef
 from django.db.models import Count, Max, Sum
 from django.db.models.functions import TruncDay, TruncMonth, TruncWeek
 from rest_framework.exceptions import ValidationError
@@ -201,5 +205,46 @@ class RenewalReportView(APIView):
                 "recent_days": recent,
                 "ending_soon": [row(s) for s in ending],
                 "recently_expired": [row(s) for s in expired],
+            }
+        )    
+class MemberStatsView(APIView):
+    """Headcounts by membership state. Uses the same date rules as status_on()."""
+
+    permission_classes = [HasGymAccess]
+    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    def get(self, request):
+        gym = request.gym
+        today = gym_today(gym)
+
+        # "New this month" means the gym's own calendar month.
+        try:
+            tz = ZoneInfo(gym.settings.timezone)
+        except (ObjectDoesNotExist, ZoneInfoNotFoundError):
+            tz = ZoneInfo("UTC")
+        month_start = datetime.combine(today.replace(day=1), time.min, tzinfo=tz)
+
+        subs = MemberSubscription.objects.filter(
+            gym=gym, member=OuterRef("pk"), is_cancelled=False
+        )
+        members = Member.objects.filter(gym=gym)
+        live = members.filter(is_active=True).annotate(
+            running=Exists(subs.filter(start_date__lte=today, end_date__gte=today)),
+            current_or_future=Exists(subs.filter(end_date__gte=today)),
+            ever=Exists(
+                MemberSubscription.objects.filter(gym=gym, member=OuterRef("pk"))
+            ),
+        )
+        return Response(
+            {
+                "as_of": today.isoformat(),
+                "total": members.count(),
+                "deactivated": members.filter(is_active=False).count(),
+                "active_members": live.count(),
+                "with_active_subscription": live.filter(running=True).count(),
+                "upcoming_only": live.filter(running=False, current_or_future=True).count(),
+                "expired": live.filter(current_or_future=False, ever=True).count(),
+                "never_subscribed": live.filter(ever=False).count(),
+                "new_this_month": members.filter(created_at__gte=month_start).count(),
             }
         )    

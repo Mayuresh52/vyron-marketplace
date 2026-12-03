@@ -1,6 +1,5 @@
-
 from django.urls import path
-
+from .direct import StaffCreateView, StaffPasswordResetView
 from .views import (
     InvitationListCreateView,
     InvitationAcceptView,
@@ -8,7 +7,6 @@ from .views import (
     StaffListView,
     StaffMemberDetailView,
 )
-
 
 urlpatterns = [
     path(
@@ -36,4 +34,10 @@ urlpatterns = [
         StaffMemberDetailView.as_view(),
         name="staff-member-detail",
     ),
+    path("staff/create/", StaffCreateView.as_view(), name="staff-create"),
+    path(
+        "staff/members/<int:membership_id>/reset-password/",
+        StaffPasswordResetView.as_view(),
+        name="staff-reset-password",
+    ),    
 ]

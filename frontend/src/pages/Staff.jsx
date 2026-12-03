@@ -15,6 +15,10 @@ export default function Staff() {
   const [invitations, setInvitations] = useState([]);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("receptionist");
+  const [newName, setNewName] = useState("");
+  const [newLogin, setNewLogin] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newRole, setNewRole] = useState("receptionist");  
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [actionId, setActionId] = useState(null);
@@ -66,7 +70,52 @@ export default function Staff() {
       setSubmitting(false);
     }
   }
+  async function createStaff(event) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError("");
+    setSuccess("");
+    try {
+      await api("/staff/create/", {
+        method: "POST",
+        body: {
+          full_name: newName.trim(),
+          email: newLogin.trim(),
+          password: newPassword,
+          role: newRole,
+        },
+      });
+      setNewName("");
+      setNewLogin("");
+      setNewPassword("");
+      setNewRole("receptionist");
+      setSuccess("Staff account created. Share the login ID and password with them.");
+      await loadData();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
+  async function resetPassword(memberId) {
+    const password = window.prompt("Type a new password for this staff member:");
+    if (!password) return;
+    setActionId(memberId);
+    setError("");
+    setSuccess("");
+    try {
+      await api(`/staff/members/${memberId}/reset-password/`, {
+        method: "POST",
+        body: { password },
+      });
+      setSuccess("Password changed. Tell the staff member the new password.");
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setActionId(null);
+    }
+  }
   async function updateRole(memberId, newRole) {
     setActionId(memberId);
     setError("");
@@ -169,7 +218,34 @@ export default function Staff() {
           {success}
         </div>
       )}
-
+      {/* Create staff directly */}
+      <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+        <h2 className="text-lg font-semibold">Create staff login</h2>
+        <p className="mt-1 text-sm text-slate-400">
+          Choose a login ID (it must look like an email, e.g. reception1@yourgym.com, but it
+          does not need to be a real inbox) and a password.
+        </p>
+        <form onSubmit={createStaff} className="mt-5 grid gap-4 md:grid-cols-4">
+          <input required placeholder="Full name" value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm" />
+          <input required type="email" placeholder="Login ID" value={newLogin}
+            onChange={(e) => setNewLogin(e.target.value)}
+            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm" />
+          <input required type="text" placeholder="Password" value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm" />
+          <select value={newRole} onChange={(e) => setNewRole(e.target.value)}
+            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm">
+            <option value="receptionist">Receptionist</option>
+            <option value="trainer">Trainer</option>
+          </select>
+          <button type="submit" disabled={submitting}
+            className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50 md:col-span-4">
+            {submitting ? "Creating..." : "Create staff account"}
+          </button>
+        </form>
+      </section>
       {/* Invite staff */}
       <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
         <h2 className="text-lg font-semibold">Invite staff member</h2>
@@ -299,6 +375,15 @@ export default function Staff() {
                     </td>
 
                     <td className="px-4 py-4">
+                      {member.is_active && (
+                        <button
+                          onClick={() => resetPassword(member.id)}
+                          disabled={actionId === member.id}
+                          className="mr-4 text-sm text-slate-300 hover:text-white disabled:opacity-50"
+                        >
+                          Reset password
+                        </button>
+                      )}
                       {member.is_active ? (
                         <button
                           onClick={() => deactivateStaff(member.id)}

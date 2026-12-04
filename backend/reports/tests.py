@@ -441,4 +441,93 @@ class MemberListTests(TestCase):
         self.assertEqual(self.client.get(self.URL, {"group": "active"}).status_code, 200)
         self.client.force_login(make_user("tr@example.com", self.gym_a, "trainer"))
         self.assertEqual(self.client.get(self.URL, {"group": "active"}).status_code, 403)
-        self.assertIn(APIClient().get(self.URL).status_code, (401, 403))                   
+        self.assertIn(APIClient().get(self.URL).status_code, (401, 403))
+class PlanDetailTests(TestCase):
+    def setUp(self):
+        self.gym_a = make_gym("Gym A")
+        self.gym_b = make_gym("Gym B")
+        self.owner_a = make_user("owner-a@example.com", self.gym_a, "owner")
+        self.plan = MembershipPlan.objects.create(
+            gym=self.gym_a, name="Monthly", duration_days=30, price="1500.00"
+        )
+        self.other_plan = MembershipPlan.objects.create(
+            gym=self.gym_a, name="Yearly", duration_days=365, price="12000.00"
+        )
+        self.today = gym_today(self.gym_a)
+        self.client = APIClient()
+        self.client.force_login(self.owner_a)
+
+    def url(self, plan=None):
+        return f"/api/reports/plans/{(plan or self.plan).id}/"
+
+    def member(self, n, **kwargs):
+        return Member.objects.create(
+            gym=self.gym_a, full_name=f"M{n}", phone=f"98765432{n:02d}", **kwargs
+        )
+
+    def sub(self, member, start, end, plan=None, cancelled=False):
+        return MemberSubscription.objects.create(
+            gym=member.gym, member=member, plan=plan or self.plan,
+            plan_name=(plan or self.plan).name, price="1500.00",
+            start_date=self.today + timedelta(days=start),
+            end_date=self.today + timedelta(days=end),
+            is_cancelled=cancelled,
+        )
+
+    def ids(self, rows):
+        return {r["member"] for r in rows}
+
+    def test_current_and_previous_groups(self):
+        m1, m2, m3, m4, m5, m6 = (self.member(n) for n in range(1, 7))
+        self.sub(m1, -5, 24)                    # running
+        self.sub(m2, 3, 32)                     # upcoming
+        self.sub(m3, -60, -31)                  # expired
+        self.sub(m4, -5, 24, cancelled=True)    # cancelled
+        self.sub(m5, -60, -31)                  # expired once...
+        self.sub(m5, -5, 24)                    # ...and running again
+        self.sub(m6, -5, 24, plan=self.other_plan)  # other plan only
+        body = self.client.get(self.url()).json()
+        self.assertEqual(self.ids(body["current"]), {m1.id, m2.id, m5.id})
+        self.assertEqual(self.ids(body["previous"]), {m3.id, m4.id})
+        self.assertEqual(
+            body["counts"], {"current": 3, "previous": 2, "total_purchases": 6}
+        )
+        row = next(r for r in body["current"] if r["member"] == m5.id)
+        self.assertEqual(row["purchases"], 2)
+        self.assertEqual(row["status"], "active")
+
+    def test_details_and_row_fields(self):
+        m = self.member(1)
+        self.sub(m, -5, 24)
+        body = self.client.get(self.url()).json()
+        self.assertEqual(body["plan"]["name"], "Monthly")
+        self.assertEqual(body["plan"]["duration_days"], 30)
+        row = body["current"][0]
+        self.assertEqual(row["phone"], m.phone)
+        self.assertEqual(row["days_left"], 24)
+        self.assertTrue(row["member_is_active"])
+
+    def test_deactivated_member_is_still_listed(self):
+        m = self.member(1, is_active=False)
+        self.sub(m, -60, -31)
+        row = self.client.get(self.url()).json()["previous"][0]
+        self.assertFalse(row["member_is_active"])
+
+    def test_inactive_plan_still_has_a_page(self):
+        self.plan.is_active = False
+        self.plan.save()
+        self.assertEqual(self.client.get(self.url()).status_code, 200)
+
+    def test_other_gyms_plan_and_unknown_plan_are_404(self):
+        plan_b = MembershipPlan.objects.create(
+            gym=self.gym_b, name="B plan", duration_days=30, price="1.00"
+        )
+        self.assertEqual(self.client.get(self.url(plan_b)).status_code, 404)
+        self.assertEqual(self.client.get("/api/reports/plans/999999/").status_code, 404)
+
+    def test_roles(self):
+        self.client.force_login(make_user("rec@example.com", self.gym_a, "receptionist"))
+        self.assertEqual(self.client.get(self.url()).status_code, 200)
+        self.client.force_login(make_user("tr@example.com", self.gym_a, "trainer"))
+        self.assertEqual(self.client.get(self.url()).status_code, 403)
+        self.assertIn(APIClient().get(self.url()).status_code, (401, 403))                           

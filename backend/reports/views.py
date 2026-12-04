@@ -1,4 +1,5 @@
 from collections import defaultdict
+from django.shortcuts import get_object_or_404
 from datetime import timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -18,7 +19,7 @@ from gyms.params import date_param
 from gyms.tenancy import HasGymAccess
 from gyms.timeutils import gym_today
 from members.models import Member
-from memberships.models import MemberSubscription
+from memberships.models import MemberSubscription, MembershipPlan
 from payments.models import Payment
 
 Role = GymMembership.Role
@@ -336,4 +337,69 @@ class MemberListView(APIView):
         if group == "expiring":
             rows.sort(key=lambda r: r["end_date"])
         return Response({"group": group, "count": len(rows), "results": rows})      
-    
+class PlanDetailReportView(APIView):
+    """One plan's details and everyone who bought it: current and previous."""
+
+    permission_classes = [HasGymAccess]
+    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    def get(self, request, plan_id):
+        # Another gym's plan is simply "not found".
+        plan = get_object_or_404(MembershipPlan, id=plan_id, gym=request.gym)
+        today = gym_today(request.gym)
+
+        subs = (
+            MemberSubscription.objects.filter(gym=request.gym, plan=plan)
+            .select_related("member")
+            .order_by("-start_date", "-id")
+        )
+        by_member = {}
+        for sub in subs:
+            by_member.setdefault(sub.member_id, []).append(sub)
+
+        current, previous = [], []
+        for member_subs in by_member.values():
+            states = [(s, s.status_on(today)) for s in member_subs]
+            # Prefer a running purchase, then an upcoming one, else the latest.
+            chosen = (
+                next((p for p in states if p[1] == "active"), None)
+                or next((p for p in states if p[1] == "upcoming"), None)
+                or states[0]
+            )
+            sub, state = chosen
+            row = {
+                "member": sub.member_id,
+                "full_name": sub.member.full_name,
+                "phone": sub.member.phone,
+                "member_is_active": sub.member.is_active,
+                "status": state,
+                "start_date": sub.start_date.isoformat(),
+                "end_date": sub.end_date.isoformat(),
+                "days_left": (sub.end_date - today).days,
+                "price_paid": sub.price,
+                "purchases": len(member_subs),
+            }
+            (current if state in ("active", "upcoming") else previous).append(row)
+
+        current.sort(key=lambda r: r["end_date"])
+        previous.sort(key=lambda r: r["end_date"], reverse=True)
+
+        return Response(
+            {
+                "plan": {
+                    "id": plan.id,
+                    "name": plan.name,
+                    "duration_days": plan.duration_days,
+                    "price": plan.price,
+                    "is_active": plan.is_active,
+                    "created_at": plan.created_at,
+                },
+                "counts": {
+                    "current": len(current),
+                    "previous": len(previous),
+                    "total_purchases": sum(len(v) for v in by_member.values()),
+                },
+                "current": current[:300],
+                "previous": previous[:300],
+            }
+        )    

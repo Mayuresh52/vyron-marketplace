@@ -679,3 +679,75 @@ class RecentPaymentsTests(TestCase):
         self.client.force_login(make_user("tr@example.com", self.gym_a, "trainer"))
         self.assertEqual(self.client.get(self.URL).status_code, 403)
         self.assertIn(APIClient().get(self.URL).status_code, (401, 403))        
+class AlertsTests(TestCase):
+    URL = "/api/reports/alerts/"
+
+    def setUp(self):
+        self.gym_a = make_gym("Gym A")
+        self.gym_b = make_gym("Gym B")
+        self.owner_a = make_user("owner-a@example.com", self.gym_a, "owner")
+        self.plan = MembershipPlan.objects.create(
+            gym=self.gym_a, name="Monthly", duration_days=30, price="1500.00"
+        )
+        self.today = gym_today(self.gym_a)
+        self.client = APIClient()
+        self.client.force_login(self.owner_a)
+
+    def member(self, n, gym=None):
+        return Member.objects.create(
+            gym=gym or self.gym_a, full_name=f"M{n}", phone=f"98765432{n:02d}"
+        )
+
+    def sub(self, member, end):
+        return MemberSubscription.objects.create(
+            gym=member.gym, member=member, plan=self.plan, plan_name="Monthly",
+            price="1500.00",
+            start_date=self.today + timedelta(days=end - 29),
+            end_date=self.today + timedelta(days=end),
+        )
+
+    def rows(self, kind=None):
+        results = self.client.get(self.URL).json()["results"]
+        return [r for r in results if kind is None or r["kind"] == kind]
+
+    def test_expiring_window_is_three_to_five_days(self):
+        for n, end in enumerate([2, 3, 5, 6], start=1):
+            self.sub(self.member(n), end)
+        names = sorted(r["full_name"] for r in self.rows("expiring"))
+        self.assertEqual(names, ["M2", "M3"])
+
+    def test_plan_that_ended_yesterday_is_expired_today(self):
+        self.sub(self.member(1), -1)
+        self.sub(self.member(2), -2)
+        self.assertEqual([r["full_name"] for r in self.rows("expired")], ["M1"])
+
+    def test_renewed_member_is_not_listed(self):
+        m = self.member(1)
+        self.sub(m, -1)
+        self.sub(m, 29)
+        self.assertEqual(self.rows("expired"), [])
+
+    def test_todays_payments_skip_void_old_and_other_gyms(self):
+        m = self.member(1)
+        other = self.member(2, gym=self.gym_b)
+        Payment.objects.create(gym=self.gym_a, member=m, amount="300.00", method="cash", paid_on=self.today)
+        Payment.objects.create(gym=self.gym_a, member=m, amount="999.00", method="cash", paid_on=self.today, is_void=True)
+        Payment.objects.create(gym=self.gym_a, member=m, amount="50.00", method="cash", paid_on=self.today - timedelta(days=1))
+        Payment.objects.create(gym=other.gym, member=other, amount="700.00", method="cash", paid_on=self.today)
+        amounts = [Decimal(r["amount"]) for r in self.rows("payment")]
+        self.assertEqual(amounts, [Decimal("300.00")])
+
+    def test_member_added_today_is_listed(self):
+        self.member(1)
+        self.assertEqual([r["full_name"] for r in self.rows("new_member")], ["M1"])
+
+    def test_other_gyms_are_never_listed(self):
+        self.sub(self.member(1, gym=self.gym_b), 4)
+        self.assertEqual(self.client.get(self.URL).json()["count"], 0)
+
+    def test_roles(self):
+        self.client.force_login(make_user("rec@example.com", self.gym_a, "receptionist"))
+        self.assertEqual(self.client.get(self.URL).status_code, 200)
+        self.client.force_login(make_user("tr@example.com", self.gym_a, "trainer"))
+        self.assertEqual(self.client.get(self.URL).status_code, 403)
+        self.assertIn(APIClient().get(self.URL).status_code, (401, 403))

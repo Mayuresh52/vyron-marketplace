@@ -499,4 +499,90 @@ class RecentPaymentsView(APIView):
                 ]
             }
         )    
-    
+class AlertsView(APIView):
+    """What needs attention today. Worked out live; nothing is stored.
+
+    expired  = plan ended yesterday (so it is expired as of today)
+    expiring = plan ends in 3 to 5 days
+    payment  = money received today (void excluded)
+    new_member = joined today
+    """
+
+    permission_classes = [HasGymAccess]
+    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    def get(self, request):
+        gym = request.gym
+        today = gym_today(gym)
+        try:
+            tz = ZoneInfo(gym.settings.timezone)
+        except (ObjectDoesNotExist, ZoneInfoNotFoundError):
+            tz = ZoneInfo("UTC")
+        day_start = datetime.combine(today, time.min, tzinfo=tz)
+
+        # Only the member's newest plan counts, like the dashboard cards.
+        latest = {}
+        subs = MemberSubscription.objects.filter(
+            gym=gym,
+            is_cancelled=False,
+            member__is_active=True,
+            end_date__gte=today - timedelta(days=1),
+        ).select_related("member")
+        for sub in subs:
+            if sub.member_id not in latest or sub.end_date > latest[sub.member_id].end_date:
+                latest[sub.member_id] = sub
+
+        results = []
+        for sub in sorted(latest.values(), key=lambda s: s.end_date):
+            days_left = (sub.end_date - today).days
+            if days_left == -1:
+                kind = "expired"
+            elif 3 <= days_left <= 5:
+                kind = "expiring"
+            else:
+                continue
+            results.append(
+                {
+                    "id": f"{kind}-{sub.member_id}-{sub.end_date.isoformat()}",
+                    "kind": kind,
+                    "member": sub.member_id,
+                    "full_name": sub.member.full_name,
+                    "plan_name": sub.plan_name,
+                    "end_date": sub.end_date.isoformat(),
+                    "days_left": days_left,
+                }
+            )
+
+        payments = (
+            Payment.objects.filter(gym=gym, is_void=False, paid_on=today)
+            .select_related("member")
+            .order_by("-id")[:10]
+        )
+        for p in payments:
+            results.append(
+                {
+                    "id": f"payment-{p.id}",
+                    "kind": "payment",
+                    "member": p.member_id,
+                    "full_name": p.member.full_name,
+                    "amount": p.amount,
+                    "method": p.method,
+                }
+            )
+
+        newcomers = Member.objects.filter(
+            gym=gym,
+            created_at__gte=day_start,
+            created_at__lt=day_start + timedelta(days=1),
+        ).order_by("-id")[:10]
+        for m in newcomers:
+            results.append(
+                {
+                    "id": f"new-{m.id}",
+                    "kind": "new_member",
+                    "member": m.id,
+                    "full_name": m.full_name,
+                }
+            )
+
+        return Response({"as_of": today.isoformat(), "count": len(results), "results": results})    

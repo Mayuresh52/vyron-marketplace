@@ -1,20 +1,22 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  Activity,
   AlertCircle,
   CalendarCheck,
   CheckCircle2,
-  CreditCard,
+  ChevronRight,
+  Hourglass,
+  MessageCircle,
+  RefreshCw,
   ScanLine,
   UserPlus,
   Users,
   Wallet,
-  Hourglass,
 } from "lucide-react";
 import { api, errorText } from "../api";
 import { useAuth } from "../AuthContext";
 import { formatDate, formatMoney } from "../format";
+import { whatsappLink } from "../whatsapp";
 
 const iso = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -24,7 +26,11 @@ function lastDays(n) {
   for (let i = n - 1; i >= 0; i--) {
     const d = new Date();
     d.setDate(d.getDate() - i);
-    days.push({ key: iso(d), label: d.toLocaleDateString("en-IN", { weekday: "short" }) });
+    days.push({
+      key: iso(d),
+      label: d.toLocaleDateString("en-IN", { weekday: "short" }),
+      full: d.toLocaleDateString("en-IN", { day: "numeric", month: "short" }),
+    });
   }
   return days;
 }
@@ -46,9 +52,23 @@ const BADGES = {
   red: "bg-red-500/15 text-red-400",
   slate: "bg-slate-700 text-slate-300",
 };
+
 // Show members whose plan ends between these many days from today.
 const EXPIRY_MIN_DAYS = 3;
 const EXPIRY_MAX_DAYS = 5;
+
+// A round top value for the chart (4, 6, 8, 10, 20, 40, 60 ...), so gridlines fall on clean numbers.
+function niceMax(value) {
+  if (value <= 4) return 4;
+  const pow = 10 ** Math.floor(Math.log10(value));
+  const n = value / pow;
+  const m = n <= 1 ? 1 : n <= 2 ? 2 : n <= 4 ? 4 : n <= 6 ? 6 : n <= 8 ? 8 : 10;
+  return m * pow;
+}
+
+const compactMoney = (v) =>
+  `₹${new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 }).format(v)}`;
+
 function Stat({ icon: Icon, tone, label, value, hint, to }) {
   const body = (
     <>
@@ -68,8 +88,8 @@ function Stat({ icon: Icon, tone, label, value, hint, to }) {
   );
 }
 
-function BarChart({ title, total, data, format }) {
-  const max = Math.max(...data.map((d) => d.value), 1);
+function BarChart({ title, total, data, format, axis }) {
+  const top = niceMax(Math.max(...data.map((d) => d.value), 0));
   return (
     <section className="bg-slate-800/50 p-5">
       <div className="flex items-start justify-between gap-3">
@@ -79,22 +99,50 @@ function BarChart({ title, total, data, format }) {
         </div>
         <span className="rounded-full bg-slate-700 px-2 py-0.5 text-xs text-slate-300">Last 7 days</span>
       </div>
-      <div className="mt-6 flex h-40 items-end gap-2">
-        {data.map((d) => (
-          <div key={d.key} className="flex h-full flex-1 flex-col justify-end gap-2" title={format(d.value)}>
-            <div
-              className="w-full rounded-t-md bg-emerald-500/80 transition-all duration-500 hover:bg-emerald-400"
-              style={{ height: `${Math.max((d.value / max) * 100, d.value ? 4 : 1.5)}%` }}
-            />
-            <span className="text-center text-xs text-slate-500">{d.label}</span>
+
+      <div className="mt-6 flex gap-3">
+        {/* Y axis labels */}
+        <div className="relative h-40 w-10 shrink-0 text-right text-[11px] text-slate-500">
+          <span className="absolute right-0 top-0 -translate-y-1/2">{axis(top)}</span>
+          <span className="absolute right-0 top-1/2 -translate-y-1/2">{axis(top / 2)}</span>
+          <span className="absolute bottom-0 right-0 translate-y-1/2">{axis(0)}</span>
+        </div>
+
+        <div className="flex-1">
+          <div className="relative h-40">
+            {/* Faint horizontal gridlines */}
+            <div className="absolute inset-x-0 top-0 border-t border-dashed border-slate-700/70" />
+            <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-slate-700/70" />
+            <div className="absolute inset-x-0 bottom-0 border-t border-slate-700" />
+
+            <div className="relative flex h-full items-end gap-2">
+              {data.map((d) => (
+                <div key={d.key} className="group flex h-full flex-1 items-end">
+                  <div
+                    className="relative w-full rounded-t-md bg-emerald-500/80 transition-all duration-500 group-hover:bg-emerald-400"
+                    style={{ height: `${(d.value / top) * 100}%`, minHeight: d.value ? 3 : 0 }}
+                  >
+                    {/* Hover tooltip */}
+                    <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100">
+                      {format(d.value)} • {d.full}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
-        ))}
+          <div className="mt-2 flex gap-2">
+            {data.map((d) => (
+              <span key={d.key} className="flex-1 text-center text-xs text-slate-500">{d.label}</span>
+            ))}
+          </div>
+        </div>
       </div>
     </section>
   );
 }
 
-function Alerts({ title, rows, empty, badge, badgeTone, sub }) {
+function Alerts({ title, rows, empty, badge, badgeTone, sub, message }) {
   return (
     <section className="bg-slate-800/50 p-5">
       <h2 className="text-sm font-semibold text-slate-100">{title}</h2>
@@ -105,22 +153,77 @@ function Alerts({ title, rows, empty, badge, badgeTone, sub }) {
         </div>
       ) : (
         <ul className="mt-3 divide-y divide-slate-700">
-          {rows.slice(0, 5).map((r) => (
-            <li key={r.member}>
-              <Link to={`/members/${r.member}`} className="flex items-center gap-3 py-3 transition-colors duration-150 hover:text-emerald-400">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-700 text-xs font-semibold text-slate-200">
-                  {initials(r.full_name)}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{r.full_name}</p>
-                  <p className="truncate text-xs text-slate-400">{sub(r)}</p>
-                </div>
-                <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${BADGES[badgeTone]}`}>{badge(r)}</span>
-              </Link>
-            </li>
-          ))}
+          {rows.slice(0, 5).map((r) => {
+            const href = whatsappLink(r.phone, message(r));
+            return (
+              <li key={r.member} className="flex items-center gap-2">
+                <Link
+                  to={`/members/${r.member}`}
+                  className="flex min-w-0 flex-1 items-center gap-3 py-3 transition-colors duration-150 hover:text-emerald-400"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-700 text-xs font-semibold text-slate-200">
+                    {initials(r.full_name)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{r.full_name}</p>
+                    <p className="truncate text-xs text-slate-400">{sub(r)}</p>
+                  </div>
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${BADGES[badgeTone]}`}>{badge(r)}</span>
+                </Link>
+                {href && (
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`Send WhatsApp reminder to ${r.full_name}`}
+                    aria-label={`Send WhatsApp reminder to ${r.full_name}`}
+                    className="shrink-0 rounded-lg p-2 text-emerald-400 transition-colors duration-150 hover:bg-emerald-500/15"
+                  >
+                    <MessageCircle size={18} />
+                  </a>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
+    </section>
+  );
+}
+
+const QUICK_ACTIONS = [
+  { to: "/checkin", icon: ScanLine, tone: "emerald", title: "Check in member", hint: "Record gym attendance" },
+  { to: "/members/new", icon: UserPlus, tone: "blue", title: "Add member", hint: "Register a new member" },
+  { to: "/members", icon: Wallet, tone: "amber", title: "Record payment", hint: "Open a member, then add a payment" },
+  { to: "/members", icon: RefreshCw, tone: "violet", title: "Renew membership", hint: "Open a member, then renew their plan" },
+];
+
+function QuickActions() {
+  return (
+    <section className="bg-slate-800/50 flex flex-col p-5">
+      <h2 className="text-sm text-slate-400">Quick actions</h2>
+      <ul className="mt-3 flex flex-1 flex-col divide-y divide-slate-700">
+        {QUICK_ACTIONS.map((a) => (
+          <li key={a.title} className="flex-1">
+            <Link
+              to={a.to}
+              className="group flex h-full items-center gap-4 py-3 transition-colors duration-150"
+            >
+              <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${TONES[a.tone]}`}>
+                <a.icon size={20} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium text-slate-100 group-hover:text-emerald-400">{a.title}</span>
+                <span className="block truncate text-xs text-slate-500">{a.hint}</span>
+              </span>
+              <ChevronRight
+                size={18}
+                className="shrink-0 text-slate-600 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-emerald-400"
+              />
+            </Link>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -128,8 +231,8 @@ function Alerts({ title, rows, empty, badge, badgeTone, sub }) {
 function Skeletons() {
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-36" />)}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        {[0, 1, 2, 3, 4].map((i) => <div key={i} className="skeleton h-36" />)}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="skeleton h-64" />
@@ -139,7 +242,7 @@ function Skeletons() {
   );
 }
 
-function DeskOverview({ role }) {
+function DeskOverview({ role, gymName }) {
   const isOwner = role === "owner";
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -172,7 +275,7 @@ function DeskOverview({ role }) {
   const { days, members, attendance, renewals, week, month } = data;
   const expiringSoon = renewals.ending_soon.filter(
     (r) => r.days_left >= EXPIRY_MIN_DAYS && r.days_left <= EXPIRY_MAX_DAYS
-  ).length;  
+  ).length;
   const attendanceBars = days.map((d) => ({
     ...d,
     value: attendance.per_day.find((r) => r.date === d.key)?.count || 0,
@@ -188,14 +291,14 @@ function DeskOverview({ role }) {
         <Stat to="/lists/active" icon={Users} tone="emerald" label="Active plans" value={members.with_active_subscription} hint={`of ${members.active_members} members`} />
         <Stat to="/lists/expired" icon={AlertCircle} tone="rose" label="Expired plans" value={members.expired} hint="Require renewal" />
         <Stat to="/lists/new" icon={UserPlus} tone="amber" label="New members" value={members.new_this_month} hint="This month" />
-        <Stat 
+        <Stat
           to={`/lists/expiring?min_days=${EXPIRY_MIN_DAYS}&max_days=${EXPIRY_MAX_DAYS}`}
           icon={Hourglass}
           tone="violet"
           label="Expiring soon"
           value={expiringSoon}
           hint={`Ends in ${EXPIRY_MIN_DAYS}-${EXPIRY_MAX_DAYS} days`}
-        />      
+        />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -205,13 +308,15 @@ function DeskOverview({ role }) {
             total={formatMoney(week.total)}
             data={revenueBars}
             format={formatMoney}
+            axis={compactMoney}
           />
         )}
         <BarChart
           title="Check-ins this week"
           total={`${attendance.total} check-ins`}
           data={attendanceBars}
-          format={(v) => `${v} check-ins`}
+          format={(v) => `${v} ${v === 1 ? "check-in" : "check-ins"}`}
+          axis={(v) => String(Math.round(v))}
         />
         {isOwner && (
           <section className="bg-slate-800/50 p-5">
@@ -228,6 +333,7 @@ function DeskOverview({ role }) {
             </ul>
           </section>
         )}
+        <QuickActions />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -238,6 +344,9 @@ function DeskOverview({ role }) {
           badge={(r) => (r.days_left === 0 ? "Ends today" : `${r.days_left}d left`)}
           badgeTone="amber"
           sub={(r) => `${r.plan_name} · ends ${formatDate(r.end_date)}`}
+          message={(r) =>
+            `Hi ${r.full_name}, your ${r.plan_name} membership at ${gymName} ends on ${formatDate(r.end_date)}. Please renew to keep your workouts going. Thank you!`
+          }
         />
         <Alerts
           title="Recently expired"
@@ -246,6 +355,9 @@ function DeskOverview({ role }) {
           badge={() => "Expired"}
           badgeTone="red"
           sub={(r) => `${r.plan_name} · ended ${formatDate(r.end_date)}`}
+          message={(r) =>
+            `Hi ${r.full_name}, your ${r.plan_name} membership at ${gymName} ended on ${formatDate(r.end_date)}. Renew now and get back on track!`
+          }
         />
         <Alerts
           title="Not visited recently"
@@ -254,6 +366,9 @@ function DeskOverview({ role }) {
           badge={() => "Inactive"}
           badgeTone="slate"
           sub={(r) => (r.last_visit ? `Last visit ${formatDate(r.last_visit)}` : "No attendance recorded")}
+          message={(r) =>
+            `Hi ${r.full_name}, we haven't seen you at ${gymName} for a while. Hope all is well. Come back and train with us!`
+          }
         />
       </div>
     </div>
@@ -312,22 +427,6 @@ function TrainerHome() {
   );
 }
 
-function QuickAction({ to, icon: Icon, label, primary }) {
-  return (
-    <Link
-      to={to}
-      className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors duration-150 ${
-        primary
-          ? "bg-emerald-500 text-slate-900 hover:bg-emerald-400"
-          : "border border-slate-700 text-slate-200 hover:bg-slate-800"
-      }`}
-    >
-      <Icon size={16} />
-      {label}
-    </Link>
-  );
-}
-
 export default function Dashboard() {
   const { session } = useAuth();
   const { user, gym, role } = session;
@@ -338,21 +437,12 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-100">{greeting}, {firstName} 👋</h1>
-          <p className="mt-1 text-slate-400">Here's what's happening at your gym today.</p>
-          <p className="mt-2 text-xs text-slate-500">
-            <span className="capitalize">{role}</span> · {today}
-          </p>
-        </div>
-        {gym && role !== "trainer" && (
-          <div className="flex flex-wrap gap-2">
-            <QuickAction to="/members/new" icon={UserPlus} label="Add Member" primary />
-            <QuickAction to="/checkin" icon={ScanLine} label="Check In" />
-            {role === "owner" && <QuickAction to="/plans" icon={CreditCard} label="Create Plan" />}
-          </div>
-        )}
+      <header>
+        <h1 className="text-2xl font-bold text-slate-100">{greeting}, {firstName} 👋</h1>
+        <p className="mt-1 text-slate-400">Here's what's happening at your gym today.</p>
+        <p className="mt-2 text-xs text-slate-500">
+          <span className="capitalize">{role}</span> · {today}
+        </p>
       </header>
 
       {!gym ? (
@@ -360,7 +450,7 @@ export default function Dashboard() {
       ) : role === "trainer" ? (
         <TrainerHome />
       ) : (
-        <DeskOverview role={role} />
+        <DeskOverview role={role} gymName={gym.name} />
       )}
     </div>
   );

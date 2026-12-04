@@ -76,14 +76,14 @@ class TenantIsolationTests(TestCase):
     def test_anonymous_user_is_rejected(self):
         self.assertIn(self.client.get(LIST_URL).status_code, (401, 403))
 
-    def test_receptionist_can_read_but_not_write(self):
+    def test_receptionist_can_read_and_write_plans(self):
         receptionist = make_user("rec@example.com", self.gym_a, "receptionist")
         self.login(receptionist)
         self.assertEqual(self.client.get(LIST_URL).status_code, 200)
         response = self.client.post(
             LIST_URL, {"name": "X", "duration_days": 10, "price": "1"}, format="json"
         )
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 201)  # receptionists may add plans now
 
     def test_trainer_has_no_access_to_plans(self):
         trainer = make_user("trainer@example.com", self.gym_a, "trainer")

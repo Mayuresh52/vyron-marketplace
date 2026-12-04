@@ -2,7 +2,11 @@ from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
+from decimal import Decimal
 
+from django.db import transaction
+
+from notifications.services import notify_owner
 from gyms.models import GymMembership
 from gyms.pagination import StandardPagination
 from gyms.tenancy import TenantModelViewSet
@@ -14,13 +18,61 @@ from .serializers import MembershipPlanSerializer, SubscriptionSerializer
 Role = GymMembership.Role
 
 
+def describe_changes(old, plan):
+    """What actually changed, in words. Empty list means nothing changed."""
+    parts = []
+    if old["name"] != plan.name:
+        parts.append(f'name "{old["name"]}" → "{plan.name}"')
+    if old["duration_days"] != plan.duration_days:
+        parts.append(f'duration {old["duration_days"]} → {plan.duration_days} days')
+    if Decimal(str(old["price"])) != Decimal(str(plan.price)):
+        parts.append(f'price ₹{Decimal(str(old["price"])):.2f} → ₹{Decimal(str(plan.price)):.2f}')
+    if old["is_active"] != plan.is_active:
+        parts.append("activated" if plan.is_active else "deactivated")
+    return parts
+
+
 class MembershipPlanViewSet(TenantModelViewSet):
     queryset = MembershipPlan.objects.all()
     serializer_class = MembershipPlanSerializer
     read_roles = (Role.OWNER, Role.RECEPTIONIST)
-    write_roles = (Role.OWNER,)
+    # Receptionists may add and edit plans; the owner is notified (see below).
+    write_roles = (Role.OWNER, Role.RECEPTIONIST)
+    # Plans are deactivated (is_active), never deleted: sold subscriptions point to them.
     http_method_names = ["get", "post", "patch", "head", "options"]
 
+    def _who(self):
+        user = self.request.user
+        return f"{user.full_name or user.email} (receptionist)"
+
+    def perform_create(self, serializer):
+        with transaction.atomic():
+            plan = serializer.save(gym=self.request.gym)
+            if self.request.membership.role == Role.RECEPTIONIST:
+                notify_owner(
+                    self.request.gym,
+                    self.request.user,
+                    "plan_created",
+                    f'{self._who()} created plan "{plan.name}": '
+                    f"{plan.duration_days} days, ₹{Decimal(str(plan.price)):.2f}",
+                )
+
+    def perform_update(self, serializer):
+        old = {
+            field: getattr(serializer.instance, field)
+            for field in ("name", "duration_days", "price", "is_active")
+        }
+        with transaction.atomic():
+            plan = serializer.save()
+            if self.request.membership.role == Role.RECEPTIONIST:
+                parts = describe_changes(old, plan)
+                if parts:
+                    notify_owner(
+                        self.request.gym,
+                        self.request.user,
+                        "plan_updated",
+                        f'{self._who()} edited plan "{plan.name}": ' + ", ".join(parts),
+                    )
 class SubscriptionViewSet(TenantModelViewSet):
     queryset = MemberSubscription.objects.select_related("member", "plan")
     serializer_class = SubscriptionSerializer

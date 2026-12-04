@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     "trainers",
     "workouts",
     "reports",
+    "notifications"
 
     
 ]

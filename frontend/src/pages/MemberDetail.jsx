@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import WorkoutPanel from "../components/WorkoutPanel";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, errorText } from "../api";
 import { useAuth } from "../AuthContext";
 import Field from "../components/Field";
@@ -94,10 +94,9 @@ function RenewPanel({ member, plans, onDone }) {
   );
 }
 
-function PayPanel({ member, subscriptions, onDone }) {
-  const [pay, setPay] = useState({ amount: "", method: "cash", reference: "" });
-  const [subscriptionId, setSubscriptionId] = useState("");
-  const [paidOn, setPaidOn] = useState("");
+function PayPanel({ member, subscriptions, onDone, defaultSub = "", defaultAmount = "" }) {
+  const [pay, setPay] = useState({ amount: defaultAmount, method: "cash", reference: "" });
+  const [subscriptionId, setSubscriptionId] = useState(defaultSub);  const [paidOn, setPaidOn] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -127,11 +126,11 @@ function PayPanel({ member, subscriptions, onDone }) {
       <h2 className="font-semibold">Record a payment</h2>
       {error && <p className="text-sm text-red-400">{error}</p>}
       <SelectField
-        label="For which plan? (optional)"
+        label="For which plan? (choose one so pending dues go down)"
         value={subscriptionId}
         onChange={(e) => setSubscriptionId(e.target.value)}
       >
-        <option value="">Not linked to a plan</option>
+        <option value="">Not linked to a plan (does not reduce dues)</option>
         {subscriptions
           .filter((sub) => sub.status !== "cancelled")
           .map((sub) => (
@@ -255,6 +254,8 @@ function TrainerPanel({ member }) {
 }
 export default function MemberDetail() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();  
+
   const { session } = useAuth();
   const isOwner = session.role === "owner";
   const canDesk = session.role !== "trainer"; // owner or receptionist
@@ -266,7 +267,7 @@ export default function MemberDetail() {
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [panel, setPanel] = useState(null); // "renew" | "pay" | null
+  const [panel, setPanel] = useState(searchParams.get("pay") ? "pay" : null); // "renew" | "pay" | null
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
@@ -395,7 +396,13 @@ export default function MemberDetail() {
 
       {panel === "renew" && <RenewPanel member={member} plans={plans} onDone={refresh} />}
       {panel === "pay" && (
-        <PayPanel member={member} subscriptions={subs.results} onDone={refresh} />
+        <PayPanel
+          member={member}
+          subscriptions={subs.results}
+          onDone={refresh}
+          defaultSub={searchParams.get("sub") || ""}
+          defaultAmount={searchParams.get("amount") || ""}
+        />
       )}
 
       <section className="space-y-3">

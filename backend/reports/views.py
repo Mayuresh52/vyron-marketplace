@@ -12,7 +12,8 @@ from django.db.models.functions import TruncDay, TruncMonth, TruncWeek
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
-
+from django.db.models import DecimalField, Value
+from django.db.models.functions import Coalesce
 from attendance.models import Attendance
 from gyms.models import GymMembership
 from gyms.params import date_param
@@ -403,3 +404,99 @@ class PlanDetailReportView(APIView):
                 "previous": previous[:300],
             }
         )    
+class DuesReportView(APIView):
+    """Pending dues: plan price minus payments linked to that plan (void excluded)."""
+
+    permission_classes = [HasGymAccess]
+    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    def get(self, request):
+        gym = request.gym
+        today = gym_today(gym)
+
+        paid = Coalesce(
+            Sum("payments__amount", filter=Q(payments__is_void=False)),
+            Value(Decimal("0.00")),
+            output_field=DecimalField(max_digits=12, decimal_places=2),
+        )
+        subs = (
+            MemberSubscription.objects.filter(gym=gym, is_cancelled=False)
+            .select_related("member")
+            .annotate(paid_amount=paid)
+            .order_by("member_id", "-start_date", "-id")
+        )
+
+        by_member = {}
+        for sub in subs:
+            due = sub.price - sub.paid_amount
+            if due <= 0:
+                continue
+            row = by_member.get(sub.member_id)
+            if row is None:
+                # Newest unpaid plan comes first, so it names the row.
+                row = by_member[sub.member_id] = {
+                    "member": sub.member_id,
+                    "full_name": sub.member.full_name,
+                    "phone": sub.member.phone,
+                    "subscription": sub.id,
+                    "subscription_due": due,
+                    "plan_name": sub.plan_name,
+                    "end_date": sub.end_date.isoformat(),
+                    "price": Decimal("0.00"),
+                    "paid": Decimal("0.00"),
+                    "due": Decimal("0.00"),
+                    "plans": 0,
+                }
+            row["price"] += sub.price
+            row["paid"] += sub.paid_amount
+            row["due"] += due
+            row["plans"] += 1
+
+        rows = sorted(by_member.values(), key=lambda r: r["due"], reverse=True)
+        collected = Payment.objects.filter(
+            gym=gym, is_void=False, paid_on=today
+        ).aggregate(total=Sum("amount"))["total"]
+
+        return Response(
+            {
+                "as_of": today.isoformat(),
+                "total_due": sum((r["due"] for r in rows), Decimal("0.00")),
+                "count": len(rows),
+                "collected_today": collected or Decimal("0.00"),
+                "results": rows[:200],
+            }
+        )
+
+
+class RecentPaymentsView(APIView):
+    """The latest payments with member names, for the Payments page."""
+
+    permission_classes = [HasGymAccess]
+    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    def get(self, request):
+        payments = (
+            Payment.objects.filter(gym=request.gym)
+            .select_related("member", "subscription")
+            .order_by("-paid_on", "-id")[:30]
+        )
+        return Response(
+            {
+                "results": [
+                    {
+                        "id": p.id,
+                        "member": p.member_id,
+                        "full_name": p.member.full_name,
+                        "phone": p.member.phone,
+                        "amount": p.amount,
+                        "method": p.method,
+                        "paid_on": p.paid_on.isoformat(),
+                        "reference": p.reference,
+                        "plan_name": p.subscription.plan_name if p.subscription else None,
+                        "is_void": p.is_void,
+                    }
+                    for p in payments
+                ]
+            }
+        )    
+    

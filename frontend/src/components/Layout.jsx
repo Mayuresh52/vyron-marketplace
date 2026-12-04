@@ -8,10 +8,12 @@ import {
   Upload,
   UserCog,
   Users,
+  Wallet,
 } from "lucide-react";
 import { useAuth } from "../AuthContext";
 
 const NAV = [
+  { to: "/payments", label: "Payments", icon: Wallet, roles: ["owner", "receptionist"] },  
   { to: "/", label: "Home", icon: LayoutDashboard, end: true, roles: ["owner", "receptionist", "trainer"] },
   { to: "/checkin", label: "Check-in", icon: ScanLine, roles: ["owner", "receptionist"] },
   { to: "/members", label: "Members", icon: Users, roles: ["owner", "receptionist", "trainer"] },

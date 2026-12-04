@@ -530,4 +530,152 @@ class PlanDetailTests(TestCase):
         self.assertEqual(self.client.get(self.url()).status_code, 200)
         self.client.force_login(make_user("tr@example.com", self.gym_a, "trainer"))
         self.assertEqual(self.client.get(self.url()).status_code, 403)
-        self.assertIn(APIClient().get(self.url()).status_code, (401, 403))                           
+        self.assertIn(APIClient().get(self.url()).status_code, (401, 403))   
+class DuesTests(TestCase):
+    URL = "/api/reports/dues/"
+
+    def setUp(self):
+        self.gym_a = make_gym("Gym A")
+        self.gym_b = make_gym("Gym B")
+        self.owner_a = make_user("owner-a@example.com", self.gym_a, "owner")
+        self.plan = MembershipPlan.objects.create(
+            gym=self.gym_a, name="Monthly", duration_days=30, price="1500.00"
+        )
+        self.today = gym_today(self.gym_a)
+        self.client = APIClient()
+        self.client.force_login(self.owner_a)
+
+    def member(self, n, gym=None):
+        return Member.objects.create(
+            gym=gym or self.gym_a, full_name=f"M{n}", phone=f"98765432{n:02d}"
+        )
+
+    def sub(self, member, price="1500.00", start=-5, end=24, cancelled=False):
+        return MemberSubscription.objects.create(
+            gym=member.gym, member=member, plan=self.plan, plan_name="Monthly",
+            price=price, is_cancelled=cancelled,
+            start_date=self.today + timedelta(days=start),
+            end_date=self.today + timedelta(days=end),
+        )
+
+    def pay(self, member, amount, sub=None, void=False, offset=0):
+        return Payment.objects.create(
+            gym=member.gym, member=member, subscription=sub, amount=amount,
+            method="cash", paid_on=self.today + timedelta(days=offset), is_void=void,
+        )
+
+    def body(self):
+        return self.client.get(self.URL).json()
+
+    def test_partial_payment_leaves_a_due(self):
+        m = self.member(1)
+        s = self.sub(m)
+        self.pay(m, "500.00", sub=s)
+        body = self.body()
+        self.assertEqual(body["count"], 1)
+        row = body["results"][0]
+        self.assertEqual(Decimal(row["due"]), Decimal("1000.00"))
+        self.assertEqual(Decimal(row["paid"]), Decimal("500.00"))
+        self.assertEqual(Decimal(row["price"]), Decimal("1500.00"))
+        self.assertEqual(row["subscription"], s.id)
+        self.assertEqual(Decimal(body["total_due"]), Decimal("1000.00"))
+
+    def test_full_payment_clears_the_due(self):
+        m = self.member(1)
+        s = self.sub(m)
+        self.pay(m, "1000.00", sub=s)
+        self.pay(m, "500.00", sub=s)
+        self.assertEqual(self.body()["count"], 0)
+
+    def test_unpaid_plan_is_fully_due(self):
+        self.sub(self.member(1))
+        self.assertEqual(Decimal(self.body()["total_due"]), Decimal("1500.00"))
+
+    def test_void_payment_does_not_count(self):
+        m = self.member(1)
+        s = self.sub(m)
+        self.pay(m, "1500.00", sub=s, void=True)
+        self.assertEqual(Decimal(self.body()["total_due"]), Decimal("1500.00"))
+
+    def test_unlinked_payment_does_not_reduce_a_due(self):
+        m = self.member(1)
+        self.sub(m)
+        self.pay(m, "1500.00", sub=None)
+        self.assertEqual(Decimal(self.body()["total_due"]), Decimal("1500.00"))
+
+    def test_cancelled_plan_is_not_a_due(self):
+        self.sub(self.member(1), cancelled=True)
+        self.assertEqual(self.body()["count"], 0)
+
+    def test_several_plans_add_up_per_member(self):
+        m = self.member(1)
+        self.sub(m, price="1000.00", start=-60, end=-31)
+        self.sub(m, price="1500.00")
+        body = self.body()
+        self.assertEqual(body["count"], 1)
+        self.assertEqual(Decimal(body["results"][0]["due"]), Decimal("2500.00"))
+        self.assertEqual(body["results"][0]["plans"], 2)
+
+    def test_biggest_due_comes_first(self):
+        small, big = self.member(1), self.member(2)
+        self.sub(small, price="200.00")
+        self.sub(big, price="900.00")
+        self.assertEqual(
+            [r["member"] for r in self.body()["results"]], [big.id, small.id]
+        )
+
+    def test_collected_today_excludes_void_old_and_other_gyms(self):
+        m = self.member(1)
+        other = self.member(2, gym=self.gym_b)
+        self.pay(m, "300.00")
+        self.pay(m, "999.00", void=True)
+        self.pay(m, "50.00", offset=-1)
+        self.pay(other, "700.00")
+        self.assertEqual(Decimal(self.body()["collected_today"]), Decimal("300.00"))
+
+    def test_other_gyms_dues_are_never_listed(self):
+        self.sub(self.member(1, gym=self.gym_b))
+        self.assertEqual(self.body()["count"], 0)
+
+    def test_roles(self):
+        self.client.force_login(make_user("rec@example.com", self.gym_a, "receptionist"))
+        self.assertEqual(self.client.get(self.URL).status_code, 200)
+        self.client.force_login(make_user("tr@example.com", self.gym_a, "trainer"))
+        self.assertEqual(self.client.get(self.URL).status_code, 403)
+        self.assertIn(APIClient().get(self.URL).status_code, (401, 403))
+
+
+class RecentPaymentsTests(TestCase):
+    URL = "/api/reports/recent-payments/"
+
+    def setUp(self):
+        self.gym_a = make_gym("Gym A")
+        self.gym_b = make_gym("Gym B")
+        self.owner_a = make_user("owner-a@example.com", self.gym_a, "owner")
+        self.today = gym_today(self.gym_a)
+        self.client = APIClient()
+        self.client.force_login(self.owner_a)
+
+    def test_lists_own_payments_newest_first_with_names(self):
+        m = Member.objects.create(gym=self.gym_a, full_name="Rahul", phone="9876543210")
+        other = Member.objects.create(gym=self.gym_b, full_name="B", phone="9000000001")
+        old = Payment.objects.create(
+            gym=self.gym_a, member=m, amount="100.00", method="cash",
+            paid_on=self.today - timedelta(days=2),
+        )
+        new = Payment.objects.create(
+            gym=self.gym_a, member=m, amount="200.00", method="upi", paid_on=self.today
+        )
+        Payment.objects.create(
+            gym=self.gym_b, member=other, amount="999.00", method="cash", paid_on=self.today
+        )
+        rows = self.client.get(self.URL).json()["results"]
+        self.assertEqual([r["id"] for r in rows], [new.id, old.id])
+        self.assertEqual(rows[0]["full_name"], "Rahul")
+
+    def test_roles(self):
+        self.client.force_login(make_user("rec@example.com", self.gym_a, "receptionist"))
+        self.assertEqual(self.client.get(self.URL).status_code, 200)
+        self.client.force_login(make_user("tr@example.com", self.gym_a, "trainer"))
+        self.assertEqual(self.client.get(self.URL).status_code, 403)
+        self.assertIn(APIClient().get(self.URL).status_code, (401, 403))        

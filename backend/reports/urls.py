@@ -2,11 +2,13 @@ from django.urls import path
 
 from .views import (
     AttendanceReportView,
+    DuesReportView,
     MemberListView,
     MemberStatsView,
+    PlanDetailReportView,
+    RecentPaymentsView,
     RenewalReportView,
     RevenueReportView,
-    PlanDetailReportView,
 )
 
 urlpatterns = [
@@ -16,4 +18,6 @@ urlpatterns = [
     path("reports/members/", MemberStatsView.as_view(), name="report-members"),
     path("reports/member-list/", MemberListView.as_view(), name="report-member-list"),
     path("reports/plans/<int:plan_id>/", PlanDetailReportView.as_view(), name="report-plan-detail"),
+    path("reports/dues/", DuesReportView.as_view(), name="report-dues"),
+    path("reports/recent-payments/", RecentPaymentsView.as_view(), name="report-recent-payments"),
 ]

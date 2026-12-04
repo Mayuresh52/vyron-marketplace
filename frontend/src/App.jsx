@@ -15,6 +15,7 @@ import Register from "./pages/Register";
 import Staff from "./pages/Staff";
 import MemberList from "./pages/MemberList";
 import PlanDetail from "./pages/PlanDetail";
+import Payments from "./pages/Payments";
 
 const FRONT_DESK = ["owner", "receptionist"];
 const MEMBER_READ = ["owner", "receptionist", "trainer"];
@@ -97,6 +98,10 @@ export default function App() {
         <Route
           path="/plans/:id"
           element={<FrontDesk><PlanDetail /></FrontDesk>}
+        />
+        <Route
+          path="/payments"
+          element={<FrontDesk><Payments /></FrontDesk>}
         />        
         <Route
           path="/lists/:group"
@@ -117,7 +122,6 @@ export default function App() {
           element={<OwnerOnly><Staff /></OwnerOnly>}
         />
       </Route>
-
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

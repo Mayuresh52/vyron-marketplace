@@ -12,6 +12,7 @@ import {
   UserPlus,
   Users,
   Wallet,
+  Banknote,
 } from "lucide-react";
 import { api, errorText } from "../api";
 import { useAuth } from "../AuthContext";
@@ -76,11 +77,11 @@ function Stat({ icon: Icon, tone, label, value, hint, to }) {
         <Icon size={20} />
       </span>
       <p className="mt-4 text-xs font-medium uppercase tracking-wide text-slate-400">{label}</p>
-      <p className="mt-1 text-3xl font-bold text-slate-100">{value}</p>
+      <p className="mt-1 truncate text-2xl font-bold text-slate-100 xl:text-[1.4rem]" title={String(value)}>{value}</p>
       <p className="mt-1 text-xs text-slate-500">{hint}</p>
     </>
   );
-  const style = "bg-slate-800/50 lift block p-5";
+  const style = "bg-slate-800/50 lift block min-w-0 p-5";
   return to ? (
     <Link to={to} className={style}>{body}</Link>
   ) : (
@@ -257,9 +258,10 @@ function DeskOverview({ role, gymName }) {
       api("/reports/renewals/"),
       isOwner ? api(`/reports/revenue/?${range}&group=day`) : null,
       isOwner ? api("/reports/revenue/") : null,
+      api("/reports/dues/"),
     ])
-      .then(([members, attendance, renewals, week, month]) => {
-        if (!cancelled) setData({ days, members, attendance, renewals, week, month });
+      .then(([members, attendance, renewals, week, month, dues]) => {
+        if (!cancelled) setData({ days, members, attendance, renewals, week, month, dues });
       })
       .catch((err) => {
         if (!cancelled) setError(errorText(err));
@@ -272,7 +274,7 @@ function DeskOverview({ role, gymName }) {
   if (error) return <p className="text-sm text-red-400">{error}</p>;
   if (!data) return <Skeletons />;
 
-  const { days, members, attendance, renewals, week, month } = data;
+  const { days, members, attendance, renewals, week, month, dues } = data;
   const expiringSoon = renewals.ending_soon.filter(
     (r) => r.days_left >= EXPIRY_MIN_DAYS && r.days_left <= EXPIRY_MAX_DAYS
   ).length;
@@ -286,7 +288,7 @@ function DeskOverview({ role, gymName }) {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
         <Stat to="/lists/checkins" icon={CalendarCheck} tone="blue" label="Check-ins today" value={attendance.today_count} hint="Today's attendance" />
         <Stat to="/lists/active" icon={Users} tone="emerald" label="Active plans" value={members.with_active_subscription} hint={`of ${members.active_members} members`} />
         <Stat to="/lists/expired" icon={AlertCircle} tone="rose" label="Expired plans" value={members.expired} hint="Require renewal" />
@@ -298,6 +300,14 @@ function DeskOverview({ role, gymName }) {
           label="Expiring soon"
           value={expiringSoon}
           hint={`Ends in ${EXPIRY_MIN_DAYS}-${EXPIRY_MAX_DAYS} days`}
+        />
+        <Stat
+          to="/payments"
+          icon={Banknote}
+          tone="rose"
+          label="Pending dues"
+          value={formatMoney(dues.total_due)}
+          hint={`${dues.count} ${dues.count === 1 ? "member owes" : "members owe"} money`}
         />
       </div>
 
@@ -338,14 +348,14 @@ function DeskOverview({ role, gymName }) {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Alerts
-          title="Plans ending soon"
-          rows={renewals.ending_soon}
-          empty="Nobody is due for renewal soon."
-          badge={(r) => (r.days_left === 0 ? "Ends today" : `${r.days_left}d left`)}
-          badgeTone="amber"
-          sub={(r) => `${r.plan_name} · ends ${formatDate(r.end_date)}`}
+          title="Pending dues"
+          rows={dues.results}
+          empty="No pending dues. Everyone has paid in full."
+          badge={(r) => formatMoney(r.due)}
+          badgeTone="red"
+          sub={(r) => `${r.plan_name} · paid ${formatMoney(r.paid)} of ${formatMoney(r.price)}`}
           message={(r) =>
-            `Hi ${r.full_name}, your ${r.plan_name} membership at ${gymName} ends on ${formatDate(r.end_date)}. Please renew to keep your workouts going. Thank you!`
+            `Hi ${r.full_name}, a balance of ${formatMoney(r.due)} is pending for your ${r.plan_name} membership at ${gymName}. Please clear it at the front desk. Thank you!`
           }
         />
         <Alerts

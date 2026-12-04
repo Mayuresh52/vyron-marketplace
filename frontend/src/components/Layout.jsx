@@ -1,4 +1,5 @@
 import { NavLink, Outlet } from "react-router-dom";
+import TopBar from "./TopBar";
 import {
   CreditCard,
   Dumbbell,
@@ -99,15 +100,7 @@ export default function Layout() {
       </aside>
 
       <div className="flex-1 pb-20 md:pb-0">
-        <header className="flex items-center justify-between border-b border-slate-800 p-4 md:hidden">
-          <span className="flex items-center gap-2 font-bold text-emerald-400">
-            <Dumbbell size={20} />
-            {gymName}
-          </span>
-          <button onClick={logout} className="text-sm text-slate-400">
-            Log out
-          </button>
-        </header>
+        <TopBar />
 
         <main className="mx-auto max-w-6xl p-4 md:p-8">
           <Outlet />

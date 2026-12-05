@@ -3,6 +3,8 @@ import { NavLink, Outlet } from "react-router-dom";
 
 import {
   Camera,
+  ChevronLeft,
+  ChevronRight,
   CreditCard,
   Dumbbell,
   LayoutDashboard,
@@ -20,11 +22,11 @@ import { api, errorText } from "../api";
 import TopBar from "./TopBar";
 
 const NAV = [
-  { to: "/payments", label: "Payments", icon: Wallet, roles: ["owner", "receptionist"] },  
   { to: "/", label: "Home", icon: LayoutDashboard, end: true, roles: ["owner", "receptionist", "trainer"] },
   { to: "/checkin", label: "Check-in", icon: ScanLine, roles: ["owner", "receptionist"] },
   { to: "/members", label: "Members", icon: Users, roles: ["owner", "receptionist", "trainer"] },
   { to: "/plans", label: "Plans", icon: CreditCard, roles: ["owner", "receptionist"] },
+  { to: "/payments", label: "Payments", icon: Wallet, roles: ["owner", "receptionist"] },
   { to: "/workouts", label: "Workouts", icon: Dumbbell, roles: ["owner", "receptionist", "trainer"] },
   { to: "/import", label: "Import", icon: Upload, roles: ["owner"] },
   { to: "/staff", label: "Staff", icon: UserCog, roles: ["owner"] },
@@ -170,6 +172,13 @@ function GymLogo({ gym, canEdit }) {
 export default function Layout() {
   const { session, logout } = useAuth();
   const { user, gym, role } = session;
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("gym-sidebar-collapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
   const items = NAV.filter((item) => item.roles.includes(role)).map((item) =>
     role === "trainer" && item.to === "/members"
       ? { ...item, label: "My members" }
@@ -177,49 +186,100 @@ export default function Layout() {
   );
   const gymName = gym ? gym.name : "No active gym";
 
+  function toggleSidebar() {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      localStorage.setItem("gym-sidebar-collapsed", next ? "1" : "0");
+    } catch {
+      // Storage can be blocked; the menu still works, it just forgets.
+    }
+  }
+
   return (
     <div className="min-h-screen text-slate-100 md:flex">
-      <aside className="hidden border-r border-slate-800 bg-slate-950/60 p-4 md:sticky md:top-0 md:flex md:h-screen md:w-64 md:shrink-0 md:flex-col md:justify-between md:self-start md:overflow-y-auto">
-        <div>
-          <div className="flex items-center gap-3 px-2 py-1">
-            <GymLogo gym={gym} canEdit={role === "owner" || role === "receptionist"} />
-            <div className="min-w-0">
-              <h1 className="truncate text-base font-bold text-slate-100">{gymName}</h1>
-              <p className="text-xs text-slate-500">Gym management</p>
+      <div
+        className={`group/side relative hidden shrink-0 transition-[width] duration-200 md:sticky md:top-0 md:z-30 md:block md:h-screen md:self-start ${
+          collapsed ? "md:w-[72px]" : "md:w-64"
+        }`}
+      >
+        <aside
+          className={`flex h-full flex-col justify-between overflow-y-auto border-r border-slate-800 bg-slate-950/60 ${
+            collapsed ? "p-3" : "p-4"
+          }`}
+        >
+          <div>
+            <div className={`flex items-center gap-3 py-1 ${collapsed ? "justify-center" : "px-2"}`}>
+              <GymLogo
+                gym={gym}
+                canEdit={!collapsed && (role === "owner" || role === "receptionist")}
+              />
+              {!collapsed && (
+                <div className="min-w-0">
+                  <h1 className="truncate text-base font-bold text-slate-100">{gymName}</h1>
+                  <p className="text-xs text-slate-500">Gym management</p>
+                </div>
+              )}
             </div>
+
+            <nav className="mt-8 space-y-1">
+              {items.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  title={collapsed ? item.label : undefined}
+                  aria-label={item.label}
+                  className={(state) =>
+                    `${sideLink(state)}${collapsed ? " justify-center" : ""}`
+                  }
+                >
+                  <item.icon size={18} className="shrink-0" />
+                  {!collapsed && item.label}
+                </NavLink>
+              ))}
+            </nav>
           </div>
 
-          <nav className="mt-8 space-y-1">
-            {items.map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.end} className={sideLink}>
-                <item.icon size={18} />
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
-        </div>
-
-        <div className="rounded-xl bg-slate-800/50 p-3">
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-sm font-semibold text-emerald-400">
-              {initials(user.full_name)}
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium">{user.full_name}</p>
-              <p className="truncate text-xs capitalize text-slate-500">{role}</p>
+          <div className={`rounded-xl bg-slate-800/50 ${collapsed ? "p-1.5" : "p-3"}`}>
+            <div className={`flex items-center gap-3 ${collapsed ? "justify-center" : ""}`}>
+              <span
+                title={collapsed ? user.full_name : undefined}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-sm font-semibold text-emerald-400"
+              >
+                {initials(user.full_name)}
+              </span>
+              {!collapsed && (
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">{user.full_name}</p>
+                  <p className="truncate text-xs capitalize text-slate-500">{role}</p>
+                </div>
+              )}
             </div>
+            <button
+              onClick={logout}
+              title="Log out"
+              aria-label="Log out"
+              className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 py-2 text-sm text-slate-300 transition-colors duration-150 hover:bg-slate-800"
+            >
+              <LogOut size={16} />
+              {!collapsed && "Log out"}
+            </button>
           </div>
-          <button
-            onClick={logout}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300 transition-colors duration-150 hover:bg-slate-800"
-          >
-            <LogOut size={16} />
-            Log out
-          </button>
-        </div>
-      </aside>
+        </aside>
 
-      <div className="flex-1 pb-20 md:pb-0">
+        <button
+          type="button"
+          onClick={toggleSidebar}
+          title={collapsed ? "Expand menu" : "Collapse menu"}
+          aria-label={collapsed ? "Expand menu" : "Collapse menu"}
+          className="absolute right-0 top-8 z-10 flex h-7 w-7 translate-x-1/2 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-slate-300 opacity-0 shadow-lg transition-all duration-150 hover:border-emerald-500 hover:bg-emerald-500 hover:text-slate-900 focus:opacity-100 group-hover/side:opacity-100"
+        >
+          {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+        </button>
+      </div>
+
+      <div className="min-w-0 flex-1 pb-20 md:pb-0">
         <TopBar />
 
         <main className="mx-auto max-w-6xl p-4 md:p-8">

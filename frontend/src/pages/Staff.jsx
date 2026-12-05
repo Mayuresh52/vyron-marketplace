@@ -1,5 +1,5 @@
-
 import { useCallback, useEffect, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { api, errorText } from "../api";
 
 function formatDate(value) {
@@ -10,6 +10,60 @@ function formatDate(value) {
   });
 }
 
+// A section whose header opens and closes it. The choice is remembered in the browser.
+function Section({ id, title, description, action, children }) {
+  const storageKey = `gym-staff-${id}-open`;
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(storageKey) !== "0";
+    } catch {
+      return true;
+    }
+  });
+
+  function toggle() {
+    const next = !open;
+    setOpen(next);
+    try {
+      localStorage.setItem(storageKey, next ? "1" : "0");
+    } catch {
+      // Storage can be blocked; the section still works, it just forgets.
+    }
+  }
+
+  return (
+    <section>
+      <div className="flex items-stretch gap-3">
+        <h2 className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={toggle}
+            aria-expanded={open}
+            className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-700 px-5 py-4 text-left transition-colors duration-150 hover:bg-slate-800"
+          >
+            <span className="min-w-0">
+              <span className="block text-lg font-semibold text-slate-100">{title}</span>
+              {description && (
+                <span className="mt-0.5 block text-sm font-normal text-slate-400">
+                  {description}
+                </span>
+              )}
+            </span>
+            <ChevronDown
+              size={20}
+              className={`shrink-0 text-slate-400 transition-transform duration-200 ${
+                open ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+        </h2>
+        {action}
+      </div>
+      {open && <div className="mt-4">{children}</div>}
+    </section>
+  );
+}
+
 export default function Staff() {
   const [staff, setStaff] = useState([]);
   const [invitations, setInvitations] = useState([]);
@@ -18,7 +72,7 @@ export default function Staff() {
   const [newName, setNewName] = useState("");
   const [newLogin, setNewLogin] = useState("");
   const [newPassword, setNewPassword] = useState("");
-  const [newRole, setNewRole] = useState("receptionist");  
+  const [newRole, setNewRole] = useState("receptionist");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [actionId, setActionId] = useState(null);
@@ -295,24 +349,20 @@ export default function Staff() {
       </section>
 
       {/* Staff members */}
-      <section>
-        <div className="mb-4 flex items-center justify-between">
-          <div>
-            <h2 className="text-lg font-semibold">Staff members</h2>
-            <p className="text-sm text-slate-400">
-              Manage staff roles and access.
-            </p>
-          </div>
-
+      <Section
+        id="members"
+        title="Staff members"
+        description="Manage staff roles and access."
+        action={
           <button
             onClick={loadData}
             disabled={loading}
-            className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+            className="shrink-0 rounded-xl border border-slate-700 px-4 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-50"
           >
             Refresh
           </button>
-        </div>
-
+        }
+      >
         {loading ? (
           <p className="py-8 text-center text-slate-400">Loading staff...</p>
         ) : staff.length === 0 ? (
@@ -404,25 +454,24 @@ export default function Staff() {
             </table>
           </div>
         )}
-      </section>
+      </Section>
 
       {/* Invitations */}
-      <section>
-        <h2 className="text-lg font-semibold">Invitations</h2>
-        <p className="mt-1 text-sm text-slate-400">
-          Track pending, accepted, and expired invitations.
-        </p>
-
+      <Section
+        id="invitations"
+        title="Invitations"
+        description="Track pending, accepted, and expired invitations."
+      >
         {loading ? (
           <p className="py-6 text-center text-slate-400">
             Loading invitations...
           </p>
         ) : invitations.length === 0 ? (
-          <div className="mt-4 rounded-xl border border-slate-800 p-6 text-center text-slate-400">
+          <div className="rounded-xl border border-slate-800 p-6 text-center text-slate-400">
             No invitations have been created.
           </div>
         ) : (
-          <div className="mt-4 space-y-3">
+          <div className="space-y-3">
             {invitations.map((invitation) => {
               const isAccepted = Boolean(invitation.accepted_at);
               const isExpired =
@@ -484,7 +533,7 @@ export default function Staff() {
             {pendingInvitations.length} pending · {acceptedInvitations.length} accepted · {expiredInvitations.length} expired
           </p>
         )}
-      </section>
+      </Section>
     </div>
   );
 }

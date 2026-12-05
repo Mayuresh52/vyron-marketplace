@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { ChevronDown } from "lucide-react";
 import { api, errorText } from "../api";
 import { formatDateTime } from "../format";
 
@@ -31,6 +32,23 @@ export default function Import() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  const [historyOpen, setHistoryOpen] = useState(() => {
+    try {
+      return localStorage.getItem("gym-import-history-open") === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  function toggleHistory() {
+    const next = !historyOpen;
+    setHistoryOpen(next);
+    try {
+      localStorage.setItem("gym-import-history-open", next ? "1" : "0");
+    } catch {
+      // Storage can be blocked; the list still works, it just forgets.
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -144,37 +162,64 @@ export default function Import() {
           </form>
         </section>
 
-        <section className="space-y-3">
-          <h2 className="text-sm font-semibold uppercase text-slate-400">Earlier imports</h2>
-          {history === null ? (
-            <p className="text-slate-400">Loading...</p>
-          ) : history.length === 0 ? (
-            <p className="text-slate-400">No imports yet.</p>
-          ) : (
-            <ul className="space-y-2">
-              {history.map((item) => (
-                <li
-                  key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-800/50 p-4"
-                >
-                  <div>
-                    <p className="font-medium">{item.filename}</p>
-                    <p className="text-sm text-slate-400">
-                      {formatDateTime(item.created_at)} ·{" "}
-                      {item.status === "completed"
-                        ? `imported ${item.imported_count}, skipped ${item.skipped_count}`
-                        : `preview: ${item.valid_count} valid, ${item.invalid_count} invalid, ${item.duplicate_count} duplicate`}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => openBatch(item.id)}
-                    className="rounded-lg border border-slate-600 px-3 py-1 text-sm hover:bg-slate-800"
-                  >
-                    View
-                  </button>
-                </li>
-              ))}
-            </ul>
+        <section>
+          <h2>
+            <button
+              type="button"
+              onClick={toggleHistory}
+              aria-expanded={historyOpen}
+              className="flex w-full items-center justify-between rounded-xl border border-slate-700 px-5 py-4 text-left transition-colors duration-150 hover:bg-slate-800"
+            >
+              <span className="flex items-center gap-3">
+                <span className="text-sm font-semibold uppercase text-slate-400">
+                  Earlier imports
+                </span>
+                <span className="rounded-full bg-slate-700 px-2.5 py-0.5 text-xs font-medium text-slate-300">
+                  {history ? history.length : 0}
+                </span>
+              </span>
+              <ChevronDown
+                size={20}
+                className={`text-slate-400 transition-transform duration-200 ${
+                  historyOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+          </h2>
+
+          {historyOpen && (
+            <div className="mt-4">
+              {history === null ? (
+                <p className="text-slate-400">Loading...</p>
+              ) : history.length === 0 ? (
+                <p className="text-slate-400">No imports yet.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {history.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-800/50 p-4"
+                    >
+                      <div>
+                        <p className="font-medium">{item.filename}</p>
+                        <p className="text-sm text-slate-400">
+                          {formatDateTime(item.created_at)} ·{" "}
+                          {item.status === "completed"
+                            ? `imported ${item.imported_count}, skipped ${item.skipped_count}`
+                            : `preview: ${item.valid_count} valid, ${item.invalid_count} invalid, ${item.duplicate_count} duplicate`}
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => openBatch(item.id)}
+                        className="rounded-lg border border-slate-600 px-3 py-1 text-sm hover:bg-slate-800"
+                      >
+                        View
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
         </section>
       </div>

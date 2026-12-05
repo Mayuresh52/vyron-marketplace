@@ -16,6 +16,7 @@ import Staff from "./pages/Staff";
 import MemberList from "./pages/MemberList";
 import PlanDetail from "./pages/PlanDetail";
 import Payments from "./pages/Payments";
+import Receipt from "./pages/Receipt";
 
 const FRONT_DESK = ["owner", "receptionist"];
 const MEMBER_READ = ["owner", "receptionist", "trainer"];
@@ -56,6 +57,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
+      <Route path="/receipt/:token" element={<Receipt />} />
 
       <Route
         path="/staff/accept-invitation"

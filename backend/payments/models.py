@@ -98,6 +98,7 @@ class Receipt(TenantOwnedModel):
     token = models.CharField(
         max_length=40, unique=True, default=new_receipt_token, editable=False
     )
+    emailed_at = models.DateTimeField(null=True, blank=True)  # when last emailed
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

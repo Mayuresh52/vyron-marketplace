@@ -14,6 +14,8 @@ class PaymentSerializer(serializers.ModelSerializer):
         queryset=MemberSubscription.objects.all(), required=False, allow_null=True
     )
     member_name = serializers.CharField(source="member.full_name", read_only=True)
+    receipt_number = serializers.SerializerMethodField()
+    receipt_token = serializers.SerializerMethodField()
 
     class Meta:
         model = Payment
@@ -31,6 +33,8 @@ class PaymentSerializer(serializers.ModelSerializer):
             "void_reason",
             "voided_at",
             "created_at",
+            "receipt_number",
+            "receipt_token",
         ]
         # The void fields and the timestamp are set by the server only.
         # 'gym' and 'received_by' are not listed at all.
@@ -55,3 +59,11 @@ class PaymentSerializer(serializers.ModelSerializer):
             )
         attrs["paid_on"] = paid_on
         return attrs
+
+    def get_receipt_number(self, obj):
+        receipt = getattr(obj, "receipt", None)
+        return receipt.code if receipt else None
+
+    def get_receipt_token(self, obj):
+        receipt = getattr(obj, "receipt", None)
+        return receipt.token if receipt else None

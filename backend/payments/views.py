@@ -10,13 +10,14 @@ from gyms.params import date_param
 from gyms.tenancy import TenantModelViewSet
 
 from .models import Payment
+from .receipts import ensure_receipt, receipt_url
 from .serializers import PaymentSerializer
 
 Role = GymMembership.Role
 
 
 class PaymentViewSet(TenantModelViewSet):
-    queryset = Payment.objects.select_related("member")
+    queryset = Payment.objects.select_related("member", "receipt")
     serializer_class = PaymentSerializer
     pagination_class = StandardPagination
     read_roles = (Role.OWNER, Role.RECEPTIONIST)
@@ -79,3 +80,16 @@ class PaymentViewSet(TenantModelViewSet):
             update_fields=["is_void", "void_reason", "voided_at", "voided_by"]
         )
         return Response(self.get_serializer(payment).data)
+
+    @action(detail=True, methods=["get"])
+    def receipt(self, request, pk=None):
+        """Staff: get the receipt number and share link for one payment."""
+        payment = self.get_object()  # other gyms' payments are 404 here
+        receipt = ensure_receipt(payment)
+        return Response(
+            {
+                "number": receipt.code,
+                "token": receipt.token,
+                "url": receipt_url(receipt),
+            }
+        )

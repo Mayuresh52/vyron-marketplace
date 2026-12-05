@@ -1,8 +1,9 @@
+import secrets
 from decimal import Decimal
 
 from django.conf import settings
 from django.core.validators import MinValueValidator
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q
 
 from gyms.tenancy import TenantOwnedModel
@@ -72,3 +73,41 @@ class Payment(TenantOwnedModel):
 
     def __str__(self):
         return f"{self.amount} from {self.member.full_name} on {self.paid_on}"
+
+    def save(self, *args, **kwargs):
+        creating = self._state.adding
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            if creating:
+                from .receipts import ensure_receipt
+
+                ensure_receipt(self)
+
+
+def new_receipt_token():
+    return secrets.token_urlsafe(24)
+
+
+class Receipt(TenantOwnedModel):
+    """Proof of one payment. Created automatically; the token is a private share link."""
+
+    payment = models.OneToOneField(
+        Payment, on_delete=models.PROTECT, related_name="receipt"
+    )
+    number = models.PositiveIntegerField()  # 1, 2, 3 ... counted per gym
+    token = models.CharField(
+        max_length=40, unique=True, default=new_receipt_token, editable=False
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-number"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["gym", "number"], name="unique_receipt_number_per_gym"
+            ),
+        ]
+
+    @property
+    def code(self):
+        return f"RC-{self.number:04d}"

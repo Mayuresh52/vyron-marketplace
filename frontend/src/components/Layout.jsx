@@ -179,7 +179,7 @@ export default function Layout() {
 
   return (
     <div className="min-h-screen text-slate-100 md:flex">
-      <aside className="hidden border-r border-slate-800 bg-slate-950/60 p-4 md:flex md:w-64 md:flex-col md:justify-between">
+      <aside className="hidden border-r border-slate-800 bg-slate-950/60 p-4 md:sticky md:top-0 md:flex md:h-screen md:w-64 md:shrink-0 md:flex-col md:justify-between md:self-start md:overflow-y-auto">
         <div>
           <div className="flex items-center gap-3 px-2 py-1">
             <GymLogo gym={gym} canEdit={role === "owner" || role === "receptionist"} />

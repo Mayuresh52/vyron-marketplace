@@ -328,6 +328,9 @@ function DeskOverview({ role, gymName }) {
           format={(v) => `${v} ${v === 1 ? "check-in" : "check-ins"}`}
           axis={(v) => String(Math.round(v))}
         />
+      </div>
+
+      <div className="grid gap-4 pt-12 lg:grid-cols-2">
         {isOwner && (
           <section className="bg-slate-800/50 p-5">
             <h2 className="text-sm text-slate-400">Revenue this month</h2>

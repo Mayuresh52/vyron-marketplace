@@ -751,3 +751,51 @@ class AlertsTests(TestCase):
         self.client.force_login(make_user("tr@example.com", self.gym_a, "trainer"))
         self.assertEqual(self.client.get(self.URL).status_code, 403)
         self.assertIn(APIClient().get(self.URL).status_code, (401, 403))
+class SearchTests(TestCase):
+    URL = "/api/reports/search/"
+
+    def setUp(self):
+        self.gym_a = make_gym("Gym A")
+        self.gym_b = make_gym("Gym B")
+        self.owner_a = make_user("owner-a@example.com", self.gym_a, "owner")
+        self.client = APIClient()
+        self.client.force_login(self.owner_a)
+
+    def find(self, q):
+        return self.client.get(self.URL, {"q": q}).json()
+
+    def test_finds_member_by_name_and_by_phone(self):
+        Member.objects.create(gym=self.gym_a, full_name="Rahul Patil", phone="9876543210")
+        self.assertEqual(self.find("rahul")["members"][0]["full_name"], "Rahul Patil")
+        self.assertEqual(self.find("98765")["members"][0]["full_name"], "Rahul Patil")
+
+    def test_finds_plan_by_name(self):
+        MembershipPlan.objects.create(
+            gym=self.gym_a, name="Yearly", duration_days=365, price="12000.00"
+        )
+        self.assertEqual(self.find("year")["plans"][0]["name"], "Yearly")
+
+    def test_one_letter_returns_nothing(self):
+        Member.objects.create(gym=self.gym_a, full_name="Rahul", phone="9876543210")
+        body = self.find("r")
+        self.assertEqual((body["members"], body["plans"]), ([], []))
+
+    def test_other_gyms_data_is_never_found(self):
+        Member.objects.create(gym=self.gym_b, full_name="Secret Person", phone="9000000001")
+        MembershipPlan.objects.create(
+            gym=self.gym_b, name="Secret Plan", duration_days=30, price="100.00"
+        )
+        body = self.find("secret")
+        self.assertEqual((body["members"], body["plans"]), ([], []))
+
+    def test_results_are_capped(self):
+        for n in range(10):
+            Member.objects.create(gym=self.gym_a, full_name=f"Amit {n}", phone=f"90000000{n:02d}")
+        self.assertEqual(len(self.find("amit")["members"]), 6)
+
+    def test_roles(self):
+        self.client.force_login(make_user("rec@example.com", self.gym_a, "receptionist"))
+        self.assertEqual(self.client.get(self.URL, {"q": "ab"}).status_code, 200)
+        self.client.force_login(make_user("tr@example.com", self.gym_a, "trainer"))
+        self.assertEqual(self.client.get(self.URL, {"q": "ab"}).status_code, 403)
+        self.assertIn(APIClient().get(self.URL, {"q": "ab"}).status_code, (401, 403))        

@@ -10,6 +10,7 @@ from .views import (
     RenewalReportView,
     RevenueReportView,
     AlertsView,
+    SearchView,
 )
 
 urlpatterns = [
@@ -22,4 +23,5 @@ urlpatterns = [
     path("reports/dues/", DuesReportView.as_view(), name="report-dues"),
     path("reports/recent-payments/", RecentPaymentsView.as_view(), name="report-recent-payments"),
     path("reports/alerts/", AlertsView.as_view(), name="report-alerts"),    
+    path("reports/search/", SearchView.as_view(), name="report-search"),
 ]

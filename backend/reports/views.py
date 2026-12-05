@@ -586,3 +586,46 @@ class AlertsView(APIView):
             )
 
         return Response({"as_of": today.isoformat(), "count": len(results), "results": results})    
+class SearchView(APIView):
+    """Quick search for the top bar: members by name or phone, plans by name."""
+
+    permission_classes = [HasGymAccess]
+    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    def get(self, request):
+        q = request.query_params.get("q", "").strip()[:50]
+        if len(q) < 2:
+            return Response({"q": q, "members": [], "plans": []})
+
+        members = (
+            Member.objects.filter(gym=request.gym)
+            .filter(Q(full_name__icontains=q) | Q(phone__icontains=q))
+            .order_by("-is_active", "full_name")[:6]
+        )
+        plans = MembershipPlan.objects.filter(
+            gym=request.gym, name__icontains=q
+        ).order_by("name")[:5]
+
+        return Response(
+            {
+                "q": q,
+                "members": [
+                    {
+                        "id": m.id,
+                        "full_name": m.full_name,
+                        "phone": m.phone,
+                        "is_active": m.is_active,
+                    }
+                    for m in members
+                ],
+                "plans": [
+                    {
+                        "id": p.id,
+                        "name": p.name,
+                        "duration_days": p.duration_days,
+                        "price": p.price,
+                    }
+                    for p in plans
+                ],
+            }
+        )    

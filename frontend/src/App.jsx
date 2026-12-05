@@ -17,6 +17,7 @@ import MemberList from "./pages/MemberList";
 import PlanDetail from "./pages/PlanDetail";
 import Payments from "./pages/Payments";
 import Receipt from "./pages/Receipt";
+import Settings from "./pages/Settings";
 
 const FRONT_DESK = ["owner", "receptionist"];
 const MEMBER_READ = ["owner", "receptionist", "trainer"];
@@ -122,6 +123,11 @@ export default function App() {
         <Route
           path="/staff"
           element={<OwnerOnly><Staff /></OwnerOnly>}
+        />
+
+        <Route
+          path="/settings"
+          element={<OwnerOnly><Settings /></OwnerOnly>}
         />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

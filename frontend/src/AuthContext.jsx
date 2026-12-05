@@ -28,13 +28,18 @@ export function AuthProvider({ children }) {
     setSession((s) => (s && s.gym ? { ...s, gym: { ...s.gym, logo_url } } : s));
   }
 
+  // After saving Settings, update the gym name in the session without reloading.
+  function setGymName(name) {
+    setSession((s) => (s && s.gym ? { ...s, gym: { ...s.gym, name } } : s));
+  }
+
   async function logout() {
     await api("/auth/logout/", { method: "POST" });
     setSession(null);
   }
 
   return (
-    <AuthContext.Provider value={{ session, loading, login, logout, setGymLogo }}>
+    <AuthContext.Provider value={{ session, loading, login, logout, setGymLogo, setGymName }}>
       {children}
     </AuthContext.Provider>
   );

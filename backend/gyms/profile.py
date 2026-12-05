@@ -21,7 +21,7 @@ class GymProfileSerializer(serializers.ModelSerializer):
         # Only these can ever be changed. Everything else on Gym is off limits.
         fields = [
             "name", "address", "city", "state",
-            "contact_phone", "gst_number", "timings", "code",
+            "contact_phone", "gst_number", "gst_rate", "timings", "code",
         ]
         read_only_fields = ["code"]
 

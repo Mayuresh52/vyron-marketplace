@@ -101,6 +101,9 @@ class Receipt(TenantOwnedModel):
         max_length=40, unique=True, default=new_receipt_token, editable=False
     )
     emailed_at = models.DateTimeField(null=True, blank=True)  # when last emailed
+    # Copied from the gym when the receipt is made, so old receipts never change.
+    gst_rate = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    gst_number = models.CharField(max_length=15, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

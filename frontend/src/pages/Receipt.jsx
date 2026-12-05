@@ -106,6 +106,16 @@ export default function Receipt() {
           {data.reference && <Line label="Reference" value={data.reference} />}
           {plan && <Line label="Plan price" value={formatMoney(plan.price)} />}
           {plan && <Line label="Balance due on this plan" value={formatMoney(plan.balance_due)} />}
+          {data.tax && (
+            <>
+              <Line label="Taxable value" value={formatMoney(data.tax.taxable_value)} />
+              <Line
+                label={`GST @ ${Number(data.tax.rate)}% (included)`}
+                value={formatMoney(data.tax.gst_amount)}
+              />
+              {data.tax.gst_number && <Line label="GST number" value={data.tax.gst_number} />}
+            </>
+          )}
 
           <div className="mt-5 flex items-center justify-between rounded-xl bg-[#ecfdf5] px-4 py-3">
             <span className="text-sm text-[#047857]">Amount paid</span>

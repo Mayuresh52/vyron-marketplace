@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from gyms.models import Gym
 from gyms.timeutils import gym_today
 from members.models import Member
 from memberships.models import MemberSubscription, MembershipPlan
@@ -112,3 +113,71 @@ class ReceiptTests(TestCase):
         payment = self.pay("500.00")
         self.client.force_login(make_user("tr@example.com", self.gym_a, "trainer"))
         self.assertEqual(self.client.get(f"/api/payments/{payment.id}/receipt/").status_code, 403)
+
+
+class GstReceiptTests(TestCase):
+    def setUp(self):
+        self.gym_a = make_gym("Gym A")
+        self.gym_b = make_gym("Gym B")
+        self.owner = make_user("owner-a@example.com", self.gym_a, "owner")
+        self.today = gym_today(self.gym_a)
+        self.client = APIClient()
+        self.client.force_login(self.owner)
+        self.member = Member.objects.create(
+            gym=self.gym_a, full_name="Rahul Patil", phone="9876543210"
+        )
+
+    def pay(self, amount):
+        return Payment.objects.create(
+            gym=self.gym_a, member=self.member, amount=amount,
+            method="cash", paid_on=self.today,
+        )
+
+    def set_gst(self, rate, number="27ABCDE1234F1Z5"):
+        Gym.objects.filter(pk=self.gym_a.pk).update(gst_rate=rate, gst_number=number)
+
+    def public(self, payment):
+        return APIClient().get(f"/api/receipts/{payment.receipt.token}/").json()
+
+    def test_no_gst_rate_means_no_tax_block(self):
+        body = self.public(self.pay("500.00"))
+        self.assertIsNone(body["tax"])
+
+    def test_inclusive_gst_is_split_out(self):
+        self.set_gst("18.00")
+        tax = self.public(self.pay("1180.00"))["tax"]
+        self.assertEqual(Decimal(tax["taxable_value"]), Decimal("1000.00"))
+        self.assertEqual(Decimal(tax["gst_amount"]), Decimal("180.00"))
+        self.assertEqual(Decimal(tax["rate"]), Decimal("18.00"))
+        self.assertEqual(tax["gst_number"], "27ABCDE1234F1Z5")
+
+    def test_rounding_is_half_up_and_adds_back_to_the_amount(self):
+        self.set_gst("18.00")
+        tax = self.public(self.pay("500.00"))["tax"]
+        self.assertEqual(Decimal(str(tax["taxable_value"])), Decimal("423.73"))
+        self.assertEqual(Decimal(str(tax["gst_amount"])), Decimal("76.27"))
+
+    def test_old_receipt_keeps_its_rate_when_settings_change(self):
+        self.set_gst("18.00")
+        old = self.pay("1180.00")
+        self.set_gst("0.00", number="")
+        self.assertEqual(Decimal(self.public(old)["tax"]["gst_amount"]), Decimal("180.00"))
+        self.assertIsNone(self.public(self.pay("500.00"))["tax"])
+
+    def test_owner_sets_rate_and_other_gym_is_untouched(self):
+        response = self.client.patch("/api/gym/", {"gst_rate": "18.00"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.gym_a.refresh_from_db()
+        self.gym_b.refresh_from_db()
+        self.assertEqual(self.gym_a.gst_rate, Decimal("18.00"))
+        self.assertEqual(self.gym_b.gst_rate, Decimal("0.00"))
+
+    def test_rate_must_be_between_0_and_40(self):
+        for bad in ("-1", "50"):
+            response = self.client.patch("/api/gym/", {"gst_rate": bad}, format="json")
+            self.assertEqual(response.status_code, 400)
+
+    def test_receptionist_cannot_change_the_rate(self):
+        self.client.force_login(make_user("rec@example.com", self.gym_a, "receptionist"))
+        response = self.client.patch("/api/gym/", {"gst_rate": "18.00"}, format="json")
+        self.assertEqual(response.status_code, 403)

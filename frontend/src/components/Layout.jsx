@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   LogOut,
   ScanLine,
+  Settings,
   Trash2,
   Upload,
   UserCog,
@@ -27,6 +28,7 @@ const NAV = [
   { to: "/workouts", label: "Workouts", icon: Dumbbell, roles: ["owner", "receptionist", "trainer"] },
   { to: "/import", label: "Import", icon: Upload, roles: ["owner"] },
   { to: "/staff", label: "Staff", icon: UserCog, roles: ["owner"] },
+  { to: "/settings", label: "Settings", icon: Settings, roles: ["owner"] },
 ];
 
 const sideLink = ({ isActive }) =>

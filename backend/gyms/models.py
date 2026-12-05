@@ -3,6 +3,7 @@ import secrets
 import uuid
 
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
 from django.utils.text import slugify
@@ -35,6 +36,10 @@ class Gym(models.Model):
     country = models.CharField(max_length=2, default="IN")
     contact_phone = models.CharField(max_length=20, blank=True)  # ISO 3166 code
     gst_number = models.CharField(max_length=15, blank=True)  # optional GSTIN
+    gst_rate = models.DecimalField(
+        max_digits=5, decimal_places=2, default=0,
+        validators=[MinValueValidator(0), MaxValueValidator(40)],
+    )  # percent; 0 means no tax lines on receipts
     timings = models.CharField(max_length=255, blank=True)  # e.g. "Mon-Sat 6am-10pm"
     logo = models.ImageField(upload_to=gym_logo_path, blank=True)
     is_active = models.BooleanField(default=True)

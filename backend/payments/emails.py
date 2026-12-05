@@ -50,6 +50,14 @@ def build_receipt_email(receipt):
         )
         lines.append(("Balance due", f"₹{plan['balance_due']:,.2f}"))
 
+    if d["tax"]:
+        tax = d["tax"]
+        rate_text = f"{tax['rate']:.2f}".rstrip("0").rstrip(".")
+        lines.append(("Taxable value", f"₹{tax['taxable_value']:,.2f}"))
+        lines.append((f"GST @ {rate_text}% (included)", f"₹{tax['gst_amount']:,.2f}"))
+        if tax["gst_number"]:
+            lines.append(("GST number", tax["gst_number"]))
+
     link = receipt_url(receipt) if _link_is_public() else None
 
     # Plain-text version

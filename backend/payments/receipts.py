@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
 from django.db import transaction
@@ -16,7 +16,7 @@ def ensure_receipt(payment):
         return existing
     with transaction.atomic():
         # Locking the gym row keeps numbers unique when two payments land together.
-        Gym.objects.select_for_update().get(pk=payment.gym_id)
+        gym = Gym.objects.select_for_update().get(pk=payment.gym_id)
         existing = Receipt.objects.filter(payment=payment).first()
         if existing:
             return existing
@@ -25,13 +25,37 @@ def ensure_receipt(payment):
             or 0
         )
         return Receipt.objects.create(
-            gym_id=payment.gym_id, payment=payment, number=last + 1
+            gym_id=payment.gym_id,
+            payment=payment,
+            number=last + 1,
+            gst_rate=gym.gst_rate,
+            gst_number=gym.gst_number,
         )
 
 
 def receipt_url(receipt):
     """The link a client can open (needs FRONTEND_URL to be the public address)."""
     return f"{settings.FRONTEND_URL.rstrip('/')}/receipt/{receipt.token}"
+
+
+def tax_breakdown(receipt):
+    """GST split of the amount paid, treating the price as GST-inclusive.
+
+    Returns None when the gym had no GST rate when this receipt was made.
+    """
+    rate = Decimal(str(receipt.gst_rate or 0))
+    if rate <= 0:
+        return None
+    amount = Decimal(str(receipt.payment.amount))
+    taxable = (amount * 100 / (100 + rate)).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    return {
+        "rate": rate,
+        "taxable_value": taxable,
+        "gst_amount": amount - taxable,
+        "gst_number": receipt.gst_number,
+    }
 
 
 def receipt_details(receipt):
@@ -64,6 +88,7 @@ def receipt_details(receipt):
         "reference": payment.reference,
         "member_name": payment.member.full_name,
         "plan": plan,
+        "tax": tax_breakdown(receipt),
         "gym": {
             "name": gym.name,
             "address": ", ".join(p for p in (gym.address, gym.city, gym.state) if p),

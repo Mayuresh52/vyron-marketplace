@@ -57,9 +57,15 @@ INSTALLED_APPS = [
     
 ]
 AUTH_USER_MODEL = "accounts.User"
-
+PASSWORD_RESET_TIMEOUT = 3600  # password reset links last 1 hour
 
 REST_FRAMEWORK = {
+    "DEFAULT_THROTTLE_RATES": {
+        "password_reset": "5/hour",
+        "password_reset_confirm": "20/hour",
+        "password_change": "10/hour",
+    },
+
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework.authentication.SessionAuthentication",
     ],

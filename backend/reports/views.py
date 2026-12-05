@@ -477,7 +477,7 @@ class RecentPaymentsView(APIView):
     def get(self, request):
         payments = (
             Payment.objects.filter(gym=request.gym)
-            .select_related("member", "subscription")
+            .select_related("member", "subscription", "receipt")
             .order_by("-paid_on", "-id")[:30]
         )
         return Response(
@@ -494,6 +494,8 @@ class RecentPaymentsView(APIView):
                         "reference": p.reference,
                         "plan_name": p.subscription.plan_name if p.subscription else None,
                         "is_void": p.is_void,
+                        "receipt_number": p.receipt.code if hasattr(p, "receipt") else None,
+                        "receipt_token": p.receipt.token if hasattr(p, "receipt") else None,
                     }
                     for p in payments
                 ]

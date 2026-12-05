@@ -798,4 +798,17 @@ class SearchTests(TestCase):
         self.assertEqual(self.client.get(self.URL, {"q": "ab"}).status_code, 200)
         self.client.force_login(make_user("tr@example.com", self.gym_a, "trainer"))
         self.assertEqual(self.client.get(self.URL, {"q": "ab"}).status_code, 403)
-        self.assertIn(APIClient().get(self.URL, {"q": "ab"}).status_code, (401, 403))        
+        self.assertIn(APIClient().get(self.URL, {"q": "ab"}).status_code, (401, 403)) 
+class RecentPaymentsReceiptTests(TestCase):
+    def test_rows_carry_receipt_number_and_token(self):
+        gym = make_gym("Gym A")
+        owner = make_user("owner-a@example.com", gym, "owner")
+        member = Member.objects.create(gym=gym, full_name="Rahul", phone="9876543210")
+        Payment.objects.create(
+            gym=gym, member=member, amount="100.00", method="cash", paid_on=gym_today(gym)
+        )
+        client = APIClient()
+        client.force_login(owner)
+        row = client.get("/api/reports/recent-payments/").json()["results"][0]
+        self.assertEqual(row["receipt_number"], "RC-0001")
+        self.assertTrue(row["receipt_token"])        

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Banknote, MessageCircle, Users, Wallet } from "lucide-react";
+import { Banknote, FileText, MessageCircle, Users, Wallet } from "lucide-react";
 import { api, errorText } from "../api";
 import { useAuth } from "../AuthContext";
 import { formatDate, formatMoney } from "../format";
 import { whatsappLink } from "../whatsapp";
+import { receiptWhatsappLink } from "../receipt";
 
 const METHOD_LABEL = { cash: "Cash", upi: "UPI", bank_transfer: "Bank transfer" };
 
@@ -29,6 +30,19 @@ function Card({ icon: Icon, tone, label, value, hint }) {
       <p className="mt-1 text-xs text-slate-500">{hint}</p>
     </div>
   );
+}
+
+function receiptWa(p, gymName) {
+  return receiptWhatsappLink({
+    phone: p.phone,
+    gymName,
+    memberName: p.full_name,
+    number: p.receipt_number,
+    amount: p.amount,
+    paidOn: p.paid_on,
+    planName: p.plan_name,
+    token: p.receipt_token,
+  });
 }
 
 export default function Payments() {
@@ -161,7 +175,7 @@ export default function Payments() {
           <div className="bg-slate-800/50 p-5 text-slate-400">No payments recorded yet.</div>
         ) : (
           <div className="bg-slate-800/50 overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-sm">
+            <table className="w-full min-w-[820px] text-left text-sm">
               <thead className="text-xs uppercase text-slate-400">
                 <tr>
                   <th className="px-4 py-3 font-medium">Date</th>
@@ -170,6 +184,7 @@ export default function Payments() {
                   <th className="px-4 py-3 font-medium">Method</th>
                   <th className="px-4 py-3 font-medium">Plan</th>
                   <th className="px-4 py-3 font-medium">Reference</th>
+                  <th className="px-4 py-3 font-medium">Receipt</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-700">
@@ -190,6 +205,35 @@ export default function Payments() {
                     <td className="px-4 py-3 text-slate-300">{METHOD_LABEL[p.method] || p.method}</td>
                     <td className="px-4 py-3 text-slate-300">{p.plan_name || "Not linked"}</td>
                     <td className="px-4 py-3 text-slate-400">{p.reference || "—"}</td>
+                    <td className="px-4 py-3">
+                      {p.receipt_token ? (
+                        <div className="flex items-center gap-1">
+                          <a
+                            href={`/receipt/${p.receipt_token}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={`Open receipt ${p.receipt_number}`}
+                            className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-200 transition-colors duration-150 hover:bg-slate-700"
+                          >
+                            <FileText size={16} />
+                            {p.receipt_number}
+                          </a>
+                          {!p.is_void && receiptWa(p, gymName) && (
+                            <a
+                              href={receiptWa(p, gymName)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={`Send receipt to ${p.full_name} on WhatsApp`}
+                              className="rounded-lg p-2 text-emerald-400 transition-colors duration-150 hover:bg-emerald-500/15"
+                            >
+                              <MessageCircle size={16} />
+                            </a>
+                          )}
+                        </div>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

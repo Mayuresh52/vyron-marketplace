@@ -80,9 +80,17 @@ export default function NewMember() {
 
     try {
       const result = await api("/members/register/", { method: "POST", body });
-      navigate("/members", {
-        state: { notice: `${result.member.full_name} was registered.` },
-      });
+      const notice = `${result.member.full_name} was registered.`;
+      if (result.payment && result.payment.receipt_token) {
+        navigate(`/members/${result.member.id}`, {
+          state: {
+            notice,
+            receipt: { payment: result.payment, planName: result.subscription.plan_name },
+          },
+        });
+      } else {
+        navigate("/members", { state: { notice } });
+      }
     } catch (err) {
       setError(errorText(err));
       setBusy(false);

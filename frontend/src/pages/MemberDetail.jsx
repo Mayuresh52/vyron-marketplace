@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import WorkoutPanel from "../components/WorkoutPanel";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { api, errorText } from "../api";
 import { useAuth } from "../AuthContext";
 import Field from "../components/Field";
 import PaymentFields from "../components/PaymentFields";
 import SelectField from "../components/SelectField";
 import { formatDate, formatMoney } from "../format";
+import { FileText, MessageCircle } from "lucide-react";
+import { receiptWhatsappLink } from "../receipt";
 
 const METHOD_LABEL = { cash: "Cash", upi: "UPI", bank_transfer: "Bank transfer" };
 
@@ -42,8 +44,11 @@ function RenewPanel({ member, plans, onDone }) {
       body.payment = { amount: pay.amount, method: pay.method, reference: pay.reference.trim() };
     }
     try {
-      await api(`/members/${member.id}/renew/`, { method: "POST", body });
-      onDone("New subscription added.");
+      const result = await api(`/members/${member.id}/renew/`, { method: "POST", body });
+      onDone("New subscription added.", {
+        payment: result.payment,
+        planName: result.subscription ? result.subscription.plan_name : "",
+      });
     } catch (err) {
       setError(errorText(err));
       setBusy(false);
@@ -113,8 +118,9 @@ function PayPanel({ member, subscriptions, onDone, defaultSub = "", defaultAmoun
     if (subscriptionId) body.subscription = Number(subscriptionId);
     if (paidOn) body.paid_on = paidOn;
     try {
-      await api("/payments/", { method: "POST", body });
-      onDone("Payment recorded.");
+      const created = await api("/payments/", { method: "POST", body });
+      const sub = subscriptions.find((s) => s.id === created.subscription);
+      onDone("Payment recorded.", { payment: created, planName: sub ? sub.plan_name : "" });
     } catch (err) {
       setError(errorText(err));
       setBusy(false);
@@ -252,9 +258,109 @@ function TrainerPanel({ member }) {
     </section>
   );
 }
+function ReceiptBar({ member, gymName, info, onClose }) {
+  const { payment, planName } = info;
+  const wa = receiptWhatsappLink({
+    phone: member.phone,
+    gymName,
+    memberName: member.full_name,
+    number: payment.receipt_number,
+    amount: payment.amount,
+    paidOn: payment.paid_on,
+    planName,
+    token: payment.receipt_token,
+  });
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4">
+      <div>
+        <p className="font-semibold text-emerald-400">Receipt {payment.receipt_number} is ready</p>
+        <p className="text-sm text-slate-300">
+          {formatMoney(payment.amount)} received from {member.full_name}.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <a
+          href={`/receipt/${payment.receipt_token}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-2 rounded-lg border border-slate-600 px-3 py-2 text-sm hover:bg-slate-800"
+        >
+          <FileText size={16} />
+          View receipt
+        </a>
+        {wa && (
+          <a
+            href={wa}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-2 rounded-lg bg-emerald-500 px-3 py-2 text-sm font-semibold text-slate-900 hover:bg-emerald-400"
+          >
+            <MessageCircle size={16} />
+            Send on WhatsApp
+          </a>
+        )}
+        <button onClick={onClose} className="text-sm text-slate-400 hover:text-slate-200">
+          Dismiss
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PaymentReceipt({ payment, member, gymName, planName, onMake }) {
+  if (!payment.receipt_token) {
+    return (
+      <button
+        onClick={onMake}
+        className="mt-1 flex items-center gap-1.5 text-sm text-slate-400 hover:text-emerald-400"
+      >
+        <FileText size={14} />
+        Create receipt
+      </button>
+    );
+  }
+  const wa = payment.is_void
+    ? null
+    : receiptWhatsappLink({
+        phone: member.phone,
+        gymName,
+        memberName: member.full_name,
+        number: payment.receipt_number,
+        amount: payment.amount,
+        paidOn: payment.paid_on,
+        planName,
+        token: payment.receipt_token,
+      });
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-3 text-sm">
+      <a
+        href={`/receipt/${payment.receipt_token}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex items-center gap-1.5 text-slate-300 hover:text-emerald-400"
+      >
+        <FileText size={14} />
+        {payment.receipt_number}
+      </a>
+      {wa && (
+        <a
+          href={wa}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-1.5 text-emerald-400 hover:text-emerald-300"
+        >
+          <MessageCircle size={14} />
+          WhatsApp
+        </a>
+      )}
+    </div>
+  );
+}
+
 export default function MemberDetail() {
   const { id } = useParams();
-  const [searchParams] = useSearchParams();  
+  const [searchParams] = useSearchParams();
+  const routerLocation = useLocation();
 
   const { session } = useAuth();
   const isOwner = session.role === "owner";
@@ -266,7 +372,10 @@ export default function MemberDetail() {
   const [plans, setPlans] = useState([]);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState((routerLocation.state && routerLocation.state.notice) || "");
+  const [receiptInfo, setReceiptInfo] = useState(
+    (routerLocation.state && routerLocation.state.receipt) || null
+  );
   const [panel, setPanel] = useState(searchParams.get("pay") ? "pay" : null); // "renew" | "pay" | null
   const [reload, setReload] = useState(0);
 
@@ -296,7 +405,8 @@ export default function MemberDetail() {
     };
 }, [id, reload, canDesk]);
 
-  function refresh(message) {
+  function refresh(message, info) {
+    setReceiptInfo(info && info.payment && info.payment.receipt_token ? info : null);
     setNotice(message || "");
     setPanel(null);
     setReload((n) => n + 1);
@@ -309,6 +419,15 @@ export default function MemberDetail() {
     try {
       await api(`/subscriptions/${sub.id}/cancel/`, { method: "POST" });
       refresh("Subscription cancelled.");
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+  async function makeReceipt(payment) {
+    setError("");
+    try {
+      await api(`/payments/${payment.id}/receipt/`);
+      setReload((n) => n + 1);
     } catch (err) {
       setError(errorText(err));
     }
@@ -365,8 +484,16 @@ export default function MemberDetail() {
           {member.is_active ? "Active" : "Deactivated"}
         </span>
       </header>
-
       {notice && <p className="rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-400">{notice}</p>}
+      {receiptInfo && (
+        <ReceiptBar
+          member={member}
+          gymName={session.gym ? session.gym.name : ""}
+          info={receiptInfo}
+          onClose={() => setReceiptInfo(null)}
+        />
+      )}
+
       {error && <p className="text-sm text-red-400">{error}</p>}
       {canDesk && <TrainerPanel member={member} />}
       <WorkoutPanel member={member} role={session.role} />
@@ -464,6 +591,13 @@ export default function MemberDetail() {
                     {METHOD_LABEL[payment.method]} · {formatDate(payment.paid_on)}
                     {payment.reference ? ` · ${payment.reference}` : ""}
                   </p>
+                  <PaymentReceipt
+                    payment={payment}
+                    member={member}
+                    gymName={session.gym ? session.gym.name : ""}
+                    planName={(subs.results.find((s) => s.id === payment.subscription) || {}).plan_name}
+                    onMake={() => makeReceipt(payment)}
+                  />
                   {payment.is_void && (
                     <p className="text-sm text-red-400">Void: {payment.void_reason}</p>
                   )}

@@ -1,17 +1,22 @@
+import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import TopBar from "./TopBar";
+
 import {
+  Camera,
   CreditCard,
   Dumbbell,
   LayoutDashboard,
   LogOut,
   ScanLine,
+  Trash2,
   Upload,
   UserCog,
   Users,
   Wallet,
 } from "lucide-react";
 import { useAuth } from "../AuthContext";
+import { api, errorText } from "../api";
+import TopBar from "./TopBar";
 
 const NAV = [
   { to: "/payments", label: "Payments", icon: Wallet, roles: ["owner", "receptionist"] },  
@@ -45,6 +50,121 @@ function initials(name) {
     .join("");
 }
 
+function GymLogo({ gym, canEdit }) {
+  const { setGymLogo } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const box = useRef(null);
+  const file = useRef(null);
+
+  useEffect(() => {
+    const onClick = (e) => {
+      if (box.current && !box.current.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onClick);
+    return () => document.removeEventListener("mousedown", onClick);
+  }, []);
+
+  async function upload(e) {
+    const chosen = e.target.files[0];
+    e.target.value = "";
+    if (!chosen) return;
+    setBusy(true);
+    setError("");
+    try {
+      const form = new FormData();
+      form.append("logo", chosen);
+      const data = await api("/gym/logo/", { method: "POST", body: form });
+      setGymLogo(data.logo_url);
+      setOpen(false);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    setBusy(true);
+    setError("");
+    try {
+      const data = await api("/gym/logo/", { method: "DELETE" });
+      setGymLogo(data.logo_url);
+      setOpen(false);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const logo = gym && gym.logo_url;
+  const face = logo ? (
+    <img src={logo} alt="Gym logo" className="h-10 w-10 shrink-0 rounded-xl object-cover" />
+  ) : (
+    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-sm font-bold text-emerald-400">
+      {initials(gym ? gym.name : "")}
+    </span>
+  );
+
+  if (!canEdit) return face;
+
+  return (
+    <div ref={box} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        title="Change gym logo"
+        aria-label="Change gym logo"
+        className="group relative block rounded-xl"
+      >
+        {face}
+        <span className="absolute inset-0 flex items-center justify-center rounded-xl bg-slate-950/60 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+          <Camera size={16} className="text-slate-100" />
+        </span>
+      </button>
+
+      {open && (
+        <div className="absolute left-0 top-full z-30 mt-2 w-60 rounded-2xl border border-slate-700 bg-slate-900 p-2 shadow-xl">
+          <button
+            type="button"
+            onClick={() => file.current.click()}
+            disabled={busy}
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-200 transition-colors duration-150 hover:bg-slate-800"
+          >
+            <Camera size={16} />
+            {busy ? "Please wait..." : logo ? "Change logo" : "Add logo"}
+          </button>
+          {logo && (
+            <button
+              type="button"
+              onClick={remove}
+              disabled={busy}
+              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-400 transition-colors duration-150 hover:bg-slate-800"
+            >
+              <Trash2 size={16} />
+              Remove logo
+            </button>
+          )}
+          <p className="px-3 pb-1 pt-2 text-xs text-slate-500">
+            PNG, JPG or WebP, up to 1 MB. Square images look best.
+          </p>
+          {error && <p className="px-3 pb-2 text-xs text-red-400">{error}</p>}
+        </div>
+      )}
+
+      <input
+        ref={file}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        onChange={upload}
+        className="hidden"
+      />
+    </div>
+  );
+}
+
 export default function Layout() {
   const { session, logout } = useAuth();
   const { user, gym, role } = session;
@@ -60,9 +180,7 @@ export default function Layout() {
       <aside className="hidden border-r border-slate-800 bg-slate-950/60 p-4 md:flex md:w-64 md:flex-col md:justify-between">
         <div>
           <div className="flex items-center gap-3 px-2 py-1">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-              <Dumbbell size={22} />
-            </span>
+            <GymLogo gym={gym} canEdit={role === "owner" || role === "receptionist"} />
             <div className="min-w-0">
               <h1 className="truncate text-base font-bold text-slate-100">{gymName}</h1>
               <p className="text-xs text-slate-500">Gym management</p>

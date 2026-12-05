@@ -23,13 +23,18 @@ export function AuthProvider({ children }) {
     setSession(data);
   }
 
+  // After a logo upload, update the gym in the session without reloading.
+  function setGymLogo(logo_url) {
+    setSession((s) => (s && s.gym ? { ...s, gym: { ...s.gym, logo_url } } : s));
+  }
+
   async function logout() {
     await api("/auth/logout/", { method: "POST" });
     setSession(null);
   }
 
   return (
-    <AuthContext.Provider value={{ session, loading, login, logout }}>
+    <AuthContext.Provider value={{ session, loading, login, logout, setGymLogo }}>
       {children}
     </AuthContext.Provider>
   );

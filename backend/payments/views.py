@@ -1,3 +1,5 @@
+import logging
+
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import action
@@ -9,11 +11,15 @@ from gyms.pagination import StandardPagination
 from gyms.params import date_param
 from gyms.tenancy import TenantModelViewSet
 
+from .emails import send_receipt_email
 from .models import Payment
 from .receipts import ensure_receipt, receipt_url
 from .serializers import PaymentSerializer
 
 Role = GymMembership.Role
+
+logger = logging.getLogger(__name__)
+
 
 
 class PaymentViewSet(TenantModelViewSet):
@@ -93,3 +99,31 @@ class PaymentViewSet(TenantModelViewSet):
                 "url": receipt_url(receipt),
             }
         )
+
+    @action(detail=True, methods=["post"], url_path="email-receipt")
+    def email_receipt(self, request, pk=None):
+        """Staff: email (or re-send) this payment's receipt to the member."""
+        payment = self.get_object()  # other gyms' payments are 404 here
+        if payment.is_void:
+            return Response(
+                {"detail": "A void payment has no receipt to email."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        email = payment.member.email
+        if not email:
+            return Response(
+                {"detail": "This member has no email address."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        receipt = ensure_receipt(payment)
+        try:
+            send_receipt_email(receipt)
+        except Exception:
+            logger.exception("Could not email receipt %s", receipt.pk)
+            return Response(
+                {"detail": "The email could not be sent. Please try again in a minute."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        receipt.refresh_from_db()
+        return Response({"emailed_to": email, "emailed_at": receipt.emailed_at})    

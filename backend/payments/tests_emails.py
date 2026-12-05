@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from django.core import mail
 from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
 
 from gyms.timeutils import gym_today
 from members.models import Member
@@ -175,3 +176,77 @@ class ReceiptEmailTests(TestCase):
                 self.assertIn("Gym B", message.body)
                 self.assertNotIn("Gym A", message.body)
                 self.assertNotIn("Rahul", message.body)
+
+
+@override_settings(**SENDER)
+class EmailReceiptActionTests(TestCase):
+    def setUp(self):
+        self.gym_a = make_gym("Gym A")
+        self.gym_b = make_gym("Gym B")
+        self.owner = make_user("owner-a@example.com", self.gym_a, "owner")
+        self.member = Member.objects.create(
+            gym=self.gym_a, full_name="Rahul Patil", phone="9876543210",
+            email="rahul@example.com",
+        )
+        self.payment = Payment.objects.create(
+            gym=self.gym_a, member=self.member, amount="500.00", method="upi",
+            paid_on=gym_today(self.gym_a),
+        )
+        self.url = f"/api/payments/{self.payment.id}/email-receipt/"
+        self.client = APIClient()
+        self.client.force_login(self.owner)
+
+    def test_owner_can_email_the_receipt(self):
+        response = self.client.post(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["emailed_to"], "rahul@example.com")
+        self.assertIsNotNone(response.json()["emailed_at"])
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["rahul@example.com"])
+        self.payment.receipt.refresh_from_db()
+        self.assertIsNotNone(self.payment.receipt.emailed_at)
+
+    def test_receptionist_can_resend(self):
+        self.client.force_login(make_user("rec@example.com", self.gym_a, "receptionist"))
+        self.assertEqual(self.client.post(self.url).status_code, 200)
+        self.assertEqual(self.client.post(self.url).status_code, 200)
+        self.assertEqual(len(mail.outbox), 2)
+
+    def test_trainer_is_refused(self):
+        self.client.force_login(make_user("tr@example.com", self.gym_a, "trainer"))
+        self.assertEqual(self.client.post(self.url).status_code, 403)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_anonymous_is_rejected(self):
+        self.assertIn(APIClient().post(self.url).status_code, (401, 403))
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_member_without_email_is_a_clear_400(self):
+        self.member.email = ""
+        self.member.save()
+        response = self.client.post(self.url)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("email", response.json()["detail"].lower())
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_void_payment_is_a_400(self):
+        Payment.objects.filter(pk=self.payment.pk).update(is_void=True)
+        self.assertEqual(self.client.post(self.url).status_code, 400)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_other_gym_cannot_email_this_receipt(self):
+        self.client.force_login(make_user("owner-b@example.com", self.gym_b, "owner"))
+        self.assertEqual(self.client.post(self.url).status_code, 404)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_mail_failure_is_a_502_and_the_payment_stays(self):
+        with patch(
+            "payments.views.send_receipt_email", side_effect=RuntimeError("smtp down")
+        ):
+            with self.assertLogs("payments.views", level="ERROR"):
+                response = self.client.post(self.url)
+        self.assertEqual(response.status_code, 502)
+        self.assertTrue(Payment.objects.filter(pk=self.payment.pk).exists())
+
+    def test_get_is_not_allowed(self):
+        self.assertEqual(self.client.get(self.url).status_code, 405)                

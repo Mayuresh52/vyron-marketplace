@@ -6,6 +6,7 @@ import { useAuth } from "../AuthContext";
 import { formatDate, formatMoney } from "../format";
 import { whatsappLink } from "../whatsapp";
 import { receiptWhatsappLink } from "../receipt";
+import EmailReceiptButton from "../components/EmailReceiptButton";
 
 const METHOD_LABEL = { cash: "Cash", upi: "UPI", bank_transfer: "Bank transfer" };
 
@@ -218,6 +219,7 @@ export default function Payments() {
                             <FileText size={16} />
                             {p.receipt_number}
                           </a>
+                          {!p.is_void && <EmailReceiptButton paymentId={p.id} name={p.full_name} label="" />}                          
                           {!p.is_void && receiptWa(p, gymName) && (
                             <a
                               href={receiptWa(p, gymName)}

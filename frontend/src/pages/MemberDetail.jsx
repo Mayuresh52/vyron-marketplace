@@ -9,6 +9,7 @@ import SelectField from "../components/SelectField";
 import { formatDate, formatMoney } from "../format";
 import { FileText, MessageCircle } from "lucide-react";
 import { receiptWhatsappLink } from "../receipt";
+import EmailReceiptButton from "../components/EmailReceiptButton";
 
 const METHOD_LABEL = { cash: "Cash", upi: "UPI", bank_transfer: "Bank transfer" };
 
@@ -299,6 +300,14 @@ function ReceiptBar({ member, gymName, info, onClose }) {
             Send on WhatsApp
           </a>
         )}
+        {member.email && (
+          <EmailReceiptButton
+            paymentId={payment.id}
+            name={member.full_name}
+            label="Email receipt"
+            className="flex items-center gap-2 rounded-lg border border-slate-600 px-3 py-2 text-sm hover:bg-slate-800"
+          />
+        )}        
         <button onClick={onClose} className="text-sm text-slate-400 hover:text-slate-200">
           Dismiss
         </button>
@@ -333,6 +342,16 @@ function PaymentReceipt({ payment, member, gymName, planName, onMake }) {
       });
   return (
     <div className="mt-1 flex flex-wrap items-center gap-3 text-sm">
+      {member.email && !payment.is_void && (
+        <EmailReceiptButton
+          paymentId={payment.id}
+          name={member.full_name}
+          label="Email"
+          iconSize={14}
+          className="flex items-center gap-1.5 text-sky-400 hover:text-sky-300"
+        />
+      )}      
+
       <a
         href={`/receipt/${payment.receipt_token}`}
         target="_blank"

@@ -154,8 +154,21 @@ STATIC_URL = "static/"
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
-EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
-DEFAULT_FROM_EMAIL = "no-reply@gym-saas.local"
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+# Google shows app passwords with spaces; remove them if they were pasted in.
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "").replace(" ", "")
+
+if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
+    # Real sending through Gmail
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    EMAIL_HOST = "smtp.gmail.com"
+    EMAIL_PORT = 587
+    EMAIL_USE_TLS = True
+    DEFAULT_FROM_EMAIL = EMAIL_HOST_USER
+else:
+    # No credentials: just print emails in the terminal
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+    DEFAULT_FROM_EMAIL = "no-reply@gym-saas.local"
 
 FRONTEND_URL = os.environ.get(
     "FRONTEND_URL",

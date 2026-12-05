@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Dumbbell,
   Hourglass,
+  KeyRound,
   LogOut,
   UserPlus,
   Wallet,
@@ -207,6 +208,14 @@ function ProfileMenu() {
             {user.email && <p className="truncate text-xs text-slate-400">{user.email}</p>}
             <p className="mt-1 text-xs capitalize text-emerald-400">{role}</p>
           </div>
+          <Link
+            to="/change-password"
+            onClick={() => setOpen(false)}
+            className="flex w-full items-center gap-2 border-t border-slate-800 px-4 py-3 text-sm text-slate-300 transition-colors duration-150 hover:bg-slate-800"
+          >
+            <KeyRound size={16} />
+            Change password
+          </Link>
           <button
             onClick={logout}
             className="flex w-full items-center gap-2 border-t border-slate-800 px-4 py-3 text-sm text-slate-300 transition-colors duration-150 hover:bg-slate-800"

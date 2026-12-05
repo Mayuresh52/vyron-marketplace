@@ -18,6 +18,9 @@ import PlanDetail from "./pages/PlanDetail";
 import Payments from "./pages/Payments";
 import Receipt from "./pages/Receipt";
 import Settings from "./pages/Settings";
+import ForgotPassword from "./pages/ForgotPassword";
+import ResetPassword from "./pages/ResetPassword";
+import ChangePassword from "./pages/ChangePassword";
 
 const FRONT_DESK = ["owner", "receptionist"];
 const MEMBER_READ = ["owner", "receptionist", "trainer"];
@@ -59,6 +62,8 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
       <Route path="/receipt/:token" element={<Receipt />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
 
       <Route
         path="/staff/accept-invitation"
@@ -73,6 +78,7 @@ export default function App() {
         }
       >
         <Route path="/" element={<Dashboard />} />
+        <Route path="/change-password" element={<ChangePassword />} />
 
         <Route
           path="/checkin"

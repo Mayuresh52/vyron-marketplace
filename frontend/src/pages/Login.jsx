@@ -64,6 +64,11 @@ export default function Login() {
           <option value="receptionist">Receptionist</option>
           <option value="trainer">Trainer</option>
         </SelectField>
+<p className="text-right text-sm">
+          <Link to="/forgot-password" className="text-emerald-400 hover:underline">
+            Forgot password?
+          </Link>
+        </p>
         <button
           type="submit"
           disabled={busy}

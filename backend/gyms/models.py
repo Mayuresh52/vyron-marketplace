@@ -1,4 +1,6 @@
+import os
 import secrets
+import uuid
 
 from django.conf import settings
 from django.db import models
@@ -15,6 +17,12 @@ def generate_gym_code(name):
             return code
 
 
+def gym_logo_path(instance, filename):
+    """Random file name, so nobody can guess another gym's logo URL."""
+    ext = os.path.splitext(filename)[1].lower()
+    return f"gym_logos/{instance.pk}/{uuid.uuid4().hex}{ext}"
+
+
 class Gym(models.Model):
     """One tenant: a single gym's workspace."""
 
@@ -26,6 +34,7 @@ class Gym(models.Model):
     state = models.CharField(max_length=100, blank=True)
     country = models.CharField(max_length=2, default="IN")  # ISO 3166 code
     contact_phone = models.CharField(max_length=20, blank=True)
+    logo = models.ImageField(upload_to=gym_logo_path, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

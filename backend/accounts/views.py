@@ -21,7 +21,12 @@ def build_session_payload(user):
     return {
         "user": {"id": user.id, "email": user.email, "full_name": user.full_name},
         "gym": (
-            {"id": membership.gym.id, "name": membership.gym.name, "code": membership.gym.code}
+            {
+                "id": membership.gym.id,
+                "name": membership.gym.name,
+                "code": membership.gym.code,
+                "logo_url": membership.gym.logo.url if membership.gym.logo else None,
+            }
             if membership
             else None
         ),

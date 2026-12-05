@@ -161,3 +161,6 @@ FRONTEND_URL = os.environ.get(
     "FRONTEND_URL",
     "http://localhost:5173"
 )
+# Uploaded files (gym logos). Served under /api/ so the Vite proxy reaches them.
+MEDIA_URL = "/api/media/"
+MEDIA_ROOT = BASE_DIR / "media"

@@ -307,7 +307,7 @@ function ReceiptBar({ member, gymName, info, onClose }) {
             label="Email receipt"
             className="flex items-center gap-2 rounded-lg border border-slate-600 px-3 py-2 text-sm hover:bg-slate-800"
           />
-        )}        
+        )}
         <button onClick={onClose} className="text-sm text-slate-400 hover:text-slate-200">
           Dismiss
         </button>
@@ -350,7 +350,7 @@ function PaymentReceipt({ payment, member, gymName, planName, onMake }) {
           iconSize={14}
           className="flex items-center gap-1.5 text-sky-400 hover:text-sky-300"
         />
-      )}      
+      )}
 
       <a
         href={`/receipt/${payment.receipt_token}`}
@@ -422,7 +422,7 @@ export default function MemberDetail() {
     return () => {
       cancelled = true;
     };
-}, [id, reload, canDesk]);
+  }, [id, reload, canDesk]);
 
   function refresh(message, info) {
     setReceiptInfo(info && info.payment && info.payment.receipt_token ? info : null);
@@ -514,132 +514,143 @@ export default function MemberDetail() {
       )}
 
       {error && <p className="text-sm text-red-400">{error}</p>}
-      {canDesk && <TrainerPanel member={member} />}
-      <WorkoutPanel member={member} role={session.role} />
+
+      {/* 1. Plan and payment buttons, and their forms */}
       {canDesk && (
-      <div className="space-y-6">
-      <div className="flex flex-wrap gap-3">
-        {member.is_active && (
-          <button
-            onClick={() => setPanel(panel === "renew" ? null : "renew")}
-            className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-emerald-400"
-          >
-            New plan / renewal
-          </button>
-        )}
-        <button
-          onClick={() => setPanel(panel === "pay" ? null : "pay")}
-          className="rounded-lg border border-slate-600 px-4 py-2 text-sm hover:bg-slate-800"
-        >
-          Record payment
-        </button>
-      </div>
-      {!member.is_active && (
-        <p className="text-sm text-amber-400">
-          Reactivate this member from the Members list before selling a new plan.
-        </p>
+        <>
+          <div className="flex flex-wrap gap-3">
+            {member.is_active && (
+              <button
+                onClick={() => setPanel(panel === "renew" ? null : "renew")}
+                className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-emerald-400"
+              >
+                New plan / renewal
+              </button>
+            )}
+            <button
+              onClick={() => setPanel(panel === "pay" ? null : "pay")}
+              className="rounded-lg border border-slate-600 px-4 py-2 text-sm hover:bg-slate-800"
+            >
+              Record payment
+            </button>
+          </div>
+          {!member.is_active && (
+            <p className="text-sm text-amber-400">
+              Reactivate this member from the Members list before selling a new plan.
+            </p>
+          )}
+
+          {panel === "renew" && <RenewPanel member={member} plans={plans} onDone={refresh} />}
+          {panel === "pay" && (
+            <PayPanel
+              member={member}
+              subscriptions={subs.results}
+              onDone={refresh}
+              defaultSub={searchParams.get("sub") || ""}
+              defaultAmount={searchParams.get("amount") || ""}
+            />
+          )}
+        </>
       )}
 
-      {panel === "renew" && <RenewPanel member={member} plans={plans} onDone={refresh} />}
-      {panel === "pay" && (
-        <PayPanel
-          member={member}
-          subscriptions={subs.results}
-          onDone={refresh}
-          defaultSub={searchParams.get("sub") || ""}
-          defaultAmount={searchParams.get("amount") || ""}
-        />
-      )}
+      {/* 2. Trainer */}
+      {canDesk && <TrainerPanel member={member} />}
 
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold uppercase text-slate-400">Subscriptions</h2>
-        {subs.results.length === 0 ? (
-          <p className="text-slate-400">No subscriptions yet.</p>
-        ) : (
-          <ul className="space-y-3">
-            {subs.results.map((sub) => (
-              <li
-                key={sub.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-800/50 p-4"
-              >
-                <div>
-                  <p className="font-semibold">
-                    {sub.plan_name} · {formatMoney(sub.price)}
-                  </p>
-                  <p className="text-sm text-slate-400">
-                    {formatDate(sub.start_date)} to {formatDate(sub.end_date)}
-                  </p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs capitalize ${STATUS_STYLE[sub.status]}`}
-                  >
-                    {sub.status}
-                  </span>
-                  {isOwner && (sub.status === "active" || sub.status === "upcoming") && (
-                    <button
-                      onClick={() => cancelSubscription(sub)}
-                      className="text-sm text-slate-400 hover:text-red-400"
-                    >
-                      Cancel
-                    </button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {/* 3. Workout plan */}
+      <WorkoutPanel member={member} role={session.role} />
 
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold uppercase text-slate-400">Payments</h2>
-        {payments.results.length === 0 ? (
-          <p className="text-slate-400">No payments yet.</p>
-        ) : (
-          <ul className="space-y-3">
-            {payments.results.map((payment) => (
-              <li
-                key={payment.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-800/50 p-4"
-              >
-                <div>
-                  <p className={`font-semibold ${payment.is_void ? "text-slate-500 line-through" : ""}`}>
-                    {formatMoney(payment.amount)}
-                  </p>
-                  <p className="text-sm text-slate-400">
-                    {METHOD_LABEL[payment.method]} · {formatDate(payment.paid_on)}
-                    {payment.reference ? ` · ${payment.reference}` : ""}
-                  </p>
-                  <PaymentReceipt
-                    payment={payment}
-                    member={member}
-                    gymName={session.gym ? session.gym.name : ""}
-                    planName={(subs.results.find((s) => s.id === payment.subscription) || {}).plan_name}
-                    onMake={() => makeReceipt(payment)}
-                  />
-                  {payment.is_void && (
-                    <p className="text-sm text-red-400">Void: {payment.void_reason}</p>
-                  )}
-                </div>
-                {isOwner && !payment.is_void && (
-                  <button
-                    onClick={() => voidPayment(payment)}
-                    className="text-sm text-slate-400 hover:text-red-400"
+      {/* 4 and 5. Subscriptions and payment history */}
+      {canDesk && (
+        <>
+          <section className="space-y-3">
+            <h2 className="text-sm font-semibold uppercase text-slate-400">Subscriptions</h2>
+            {subs.results.length === 0 ? (
+              <p className="text-slate-400">No subscriptions yet.</p>
+            ) : (
+              <ul className="space-y-3">
+                {subs.results.map((sub) => (
+                  <li
+                    key={sub.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-800/50 p-4"
                   >
-                    Void
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {payments.count > payments.results.length && (
-          <p className="text-sm text-slate-500">
-            Showing the latest {payments.results.length} of {payments.count}.
-          </p>
-        )}
-      </section>
-      </div>
+                    <div>
+                      <p className="font-semibold">
+                        {sub.plan_name} · {formatMoney(sub.price)}
+                      </p>
+                      <p className="text-sm text-slate-400">
+                        {formatDate(sub.start_date)} to {formatDate(sub.end_date)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-xs capitalize ${STATUS_STYLE[sub.status]}`}
+                      >
+                        {sub.status}
+                      </span>
+                      {isOwner && (sub.status === "active" || sub.status === "upcoming") && (
+                        <button
+                          onClick={() => cancelSubscription(sub)}
+                          className="text-sm text-slate-400 hover:text-red-400"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="text-sm font-semibold uppercase text-slate-400">Payments</h2>
+            {payments.results.length === 0 ? (
+              <p className="text-slate-400">No payments yet.</p>
+            ) : (
+              <ul className="space-y-3">
+                {payments.results.map((payment) => (
+                  <li
+                    key={payment.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-800/50 p-4"
+                  >
+                    <div>
+                      <p className={`font-semibold ${payment.is_void ? "text-slate-500 line-through" : ""}`}>
+                        {formatMoney(payment.amount)}
+                      </p>
+                      <p className="text-sm text-slate-400">
+                        {METHOD_LABEL[payment.method]} · {formatDate(payment.paid_on)}
+                        {payment.reference ? ` · ${payment.reference}` : ""}
+                      </p>
+                      <PaymentReceipt
+                        payment={payment}
+                        member={member}
+                        gymName={session.gym ? session.gym.name : ""}
+                        planName={(subs.results.find((s) => s.id === payment.subscription) || {}).plan_name}
+                        onMake={() => makeReceipt(payment)}
+                      />
+                      {payment.is_void && (
+                        <p className="text-sm text-red-400">Void: {payment.void_reason}</p>
+                      )}
+                    </div>
+                    {isOwner && !payment.is_void && (
+                      <button
+                        onClick={() => voidPayment(payment)}
+                        className="text-sm text-slate-400 hover:text-red-400"
+                      >
+                        Void
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {payments.count > payments.results.length && (
+              <p className="text-sm text-slate-500">
+                Showing the latest {payments.results.length} of {payments.count}.
+              </p>
+            )}
+          </section>
+        </>
       )}
     </div>
   );

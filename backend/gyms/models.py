@@ -32,8 +32,10 @@ class Gym(models.Model):
     address = models.CharField(max_length=255, blank=True)
     city = models.CharField(max_length=100, blank=True)
     state = models.CharField(max_length=100, blank=True)
-    country = models.CharField(max_length=2, default="IN")  # ISO 3166 code
-    contact_phone = models.CharField(max_length=20, blank=True)
+    country = models.CharField(max_length=2, default="IN")
+    contact_phone = models.CharField(max_length=20, blank=True)  # ISO 3166 code
+    gst_number = models.CharField(max_length=15, blank=True)  # optional GSTIN
+    timings = models.CharField(max_length=255, blank=True)  # e.g. "Mon-Sat 6am-10pm"
     logo = models.ImageField(upload_to=gym_logo_path, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)

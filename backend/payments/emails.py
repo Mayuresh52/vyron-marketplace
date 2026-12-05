@@ -1,3 +1,4 @@
+import logging
 from datetime import date
 from email.utils import formataddr
 from urllib.parse import urlparse
@@ -9,6 +10,8 @@ from django.utils.html import escape
 
 from .models import Receipt
 from .receipts import receipt_details, receipt_url
+
+logger = logging.getLogger(__name__)
 
 
 def _fmt_date(iso):
@@ -99,3 +102,17 @@ def send_receipt_email(receipt, to_email=None):
 
     Receipt.objects.filter(pk=receipt.pk).update(emailed_at=timezone.now())
     return True
+
+
+def email_new_receipt(receipt_id):
+    """Automatic send after a payment is saved. Never raises."""
+    if not (settings.EMAIL_HOST_USER and settings.EMAIL_HOST_PASSWORD):
+        return  # no Gmail sender configured, so do nothing
+    try:
+        receipt = Receipt.objects.select_related("payment__member", "gym").get(
+            pk=receipt_id
+        )
+        send_receipt_email(receipt)  # does nothing if the member has no email
+    except Exception:
+        logger.exception("Could not email receipt %s", receipt_id)
+

@@ -79,9 +79,11 @@ class Payment(TenantOwnedModel):
         with transaction.atomic():
             super().save(*args, **kwargs)
             if creating:
+                from .emails import email_new_receipt
                 from .receipts import ensure_receipt
 
-                ensure_receipt(self)
+                receipt = ensure_receipt(self)
+                transaction.on_commit(lambda: email_new_receipt(receipt.pk))
 
 
 def new_receipt_token():

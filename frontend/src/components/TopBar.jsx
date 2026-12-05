@@ -9,10 +9,13 @@ import {
   LogOut,
   UserPlus,
   Wallet,
+  Plus,
+  ScanLine,
 } from "lucide-react";
 import { api } from "../api";
 import { useAuth } from "../AuthContext";
 import { formatDate, formatMoney } from "../format";
+import SearchBox from "./SearchBox";
 
 const KIND = {
   expired: { icon: AlertCircle, tone: "bg-rose-500/15 text-rose-400" },
@@ -111,7 +114,7 @@ function AlertsBell({ storageKey }) {
       <button
         onClick={() => setOpen((v) => !v)}
         aria-label="Notifications"
-        className="relative rounded-xl p-2.5 text-slate-300 transition-colors duration-150 hover:bg-slate-800"
+        className="relative rounded-xl border border-slate-700 p-2.5 text-slate-300 transition-colors duration-150 hover:bg-slate-800"
       >
         <Bell size={20} />
         {unread.length > 0 && (
@@ -185,7 +188,7 @@ function ProfileMenu() {
     <div ref={box} className="relative">
       <button
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-2 rounded-xl p-1.5 pr-2 transition-colors duration-150 hover:bg-slate-800"
+        className="flex items-center gap-2 rounded-xl border border-slate-700 p-1.5 pr-2 transition-colors duration-150 hover:bg-slate-800"
       >
         <span className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-500/20 text-sm font-semibold text-emerald-400">
           {initials(user.full_name)}
@@ -228,8 +231,28 @@ export default function TopBar() {
         <Dumbbell size={20} />
         {gym ? gym.name : ""}
       </span>
-      <div className="ml-auto flex items-center gap-2">
-        {showBell && <AlertsBell storageKey={`gym-seen-alerts-${user.id ?? user.email}`} />}
+      {showBell && <SearchBox role={role} />}
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        {showBell && (
+          <>
+            <Link
+              to="/checkin"
+              className="hidden shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-700 px-3 py-2 text-sm font-medium text-slate-200 transition-colors duration-150 hover:bg-slate-800 lg:flex"
+            >
+              <ScanLine size={16} />
+              Check-in
+            </Link>
+            <Link
+              to="/members/new"
+              className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-500 px-3 py-2 text-sm font-semibold text-slate-900 transition-colors duration-150 hover:bg-emerald-400"
+            >
+              <Plus size={16} />
+              <span className="hidden sm:inline">Add member</span>
+            </Link>
+            <span className="mx-1 hidden h-6 w-px bg-slate-700 md:block" />
+            <AlertsBell storageKey={`gym-seen-alerts-${user.id ?? user.email}`} />
+          </>
+        )}
         <ProfileMenu />
       </div>
     </div>

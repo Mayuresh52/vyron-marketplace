@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Download, FileSpreadsheet, Undo2, UploadCloud, X } from "lucide-react";
 import { api, errorText } from "../api";
 import { formatDateTime } from "../format";
 
@@ -8,29 +8,161 @@ const ROW_STYLE = {
   valid: "bg-emerald-500/20 text-emerald-400",
   imported: "bg-emerald-500/20 text-emerald-400",
   invalid: "bg-red-500/20 text-red-400",
-  duplicate: "bg-amber-500/20 text-amber-400",
-  skipped: "bg-amber-500/20 text-amber-400",
+  duplicate: "bg-slate-600/40 text-slate-300",
+  skipped: "bg-slate-600/40 text-slate-300",
 };
 const OK_STATUSES = ["valid", "imported"];
 const MAX_DRAWN = 200;
+const MAX_BYTES = 2 * 1024 * 1024;
 
-function Stat({ label, value, tone = "text-slate-100" }) {
+const COLS = [
+  ["full_name", true], ["phone", true], ["email"], ["gender"], ["date_of_birth"],
+  ["address"], ["emergency_contact"], ["membership_plan"], ["start_date"],
+  ["end_date"], ["amount_paid"], ["payment_method"],
+];
+
+const fmtSize = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
+
+function csvCell(v) {
+  let s = String(v ?? "");
+  if (/^[=@]/.test(s)) s = `'${s}`;
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function downloadErrorRows(batch) {
+  const bad = batch.rows.filter((r) => r.status === "invalid");
+  const header = [...COLS.map(([c]) => c), "error_reason"];
+  const lines = [header.join(",")];
+  bad.forEach((r) => {
+    const cells = COLS.map(([c]) => csvCell(r.data?.[c]));
+    cells.push(csvCell(r.errors.join("; ")));
+    lines.push(cells.join(","));
+  });
+  const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `import_errors_${batch.filename.replace(/\.[^.]+$/, "")}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(a.href);
+}
+
+function Stepper({ step }) {
+  const steps = ["Upload file", "Review & fix rows", "Confirm import"];
   return (
-    <div className="rounded-2xl bg-slate-800/50 p-4">
-      <p className={`text-2xl font-bold ${tone}`}>{value}</p>
-      <p className="text-sm text-slate-400">{label}</p>
+    <ol className="flex flex-wrap items-center gap-2 text-sm">
+      {steps.map((label, i) => {
+        const n = i + 1;
+        const done = n < step;
+        const current = n === step;
+        return (
+          <li key={label} className="flex items-center gap-2">
+            <span
+              className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
+                done || current ? "bg-emerald-500 text-slate-900" : "bg-slate-700 text-slate-400"
+              }`}
+            >
+              {done ? <Check size={14} /> : n}
+            </span>
+            <span className={current ? "font-medium text-slate-100" : "text-slate-400"}>{label}</span>
+            {n < steps.length && <span className="mx-1 h-px w-6 bg-slate-700" />}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function Pill({ tone, children }) {
+  const tones = {
+    green: "bg-emerald-500/15 text-emerald-400",
+    gray: "bg-slate-600/40 text-slate-300",
+    red: "bg-red-500/15 text-red-400",
+  };
+  return <span className={`rounded-full px-3 py-1 text-sm font-medium ${tones[tone]}`}>{children}</span>;
+}
+
+function Dropzone({ file, onFile, onError }) {
+  const inputRef = useRef(null);
+  const [over, setOver] = useState(false);
+
+  function take(f) {
+    if (!f) return;
+    if (!/\.(csv|xlsx)$/i.test(f.name)) return onError("Please choose a .csv or .xlsx file.");
+    if (f.size > MAX_BYTES) return onError("That file is over 2 MB. Split it into smaller files.");
+    onError("");
+    onFile(f);
+  }
+
+  if (file) {
+    return (
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4">
+        <div className="flex items-center gap-3">
+          <FileSpreadsheet size={28} className="text-emerald-400" />
+          <div>
+            <p className="font-medium text-slate-100">{file.name}</p>
+            <p className="text-xs text-slate-400">{fmtSize(file.size)}</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => onFile(null)}
+          aria-label="Remove file"
+          className="rounded-lg p-2 text-slate-400 hover:bg-slate-700 hover:text-slate-100"
+        >
+          <X size={18} />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => inputRef.current?.click()}
+      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && inputRef.current?.click()}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        take(e.dataTransfer.files[0]);
+      }}
+      className={`flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors ${
+        over ? "border-emerald-400 bg-emerald-500/10" : "border-slate-600 hover:border-emerald-500/60 hover:bg-slate-800/60"
+      }`}
+    >
+      <UploadCloud size={32} className="text-emerald-400" />
+      <p className="text-slate-200">Drag &amp; drop your .csv or .xlsx file here, or click to browse</p>
+      <p className="text-xs text-slate-500">Up to 2,000 rows and 2 MB</p>
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".csv,.xlsx"
+        className="hidden"
+        onChange={(e) => {
+          take(e.target.files[0]);
+          e.target.value = "";
+        }}
+      />
     </div>
   );
 }
 
 export default function Import() {
-  const [batch, setBatch] = useState(null); // the import being reviewed
+  const [batch, setBatch] = useState(null);
   const [ignored, setIgnored] = useState([]);
   const [history, setHistory] = useState(null);
   const [file, setFile] = useState(null);
   const [filter, setFilter] = useState("problems");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [reload, setReload] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(() => {
     try {
@@ -53,12 +185,8 @@ export default function Import() {
   useEffect(() => {
     let cancelled = false;
     api("/imports/")
-      .then((result) => {
-        if (!cancelled) setHistory(result.results);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(errorText(err));
-      });
+      .then((result) => !cancelled && setHistory(result.results))
+      .catch((err) => !cancelled && setError(errorText(err)));
     return () => {
       cancelled = true;
     };
@@ -68,6 +196,7 @@ export default function Import() {
     event.preventDefault();
     if (!file) return;
     setError("");
+    setNotice("");
     setBusy(true);
     const form = new FormData();
     form.append("file", file);
@@ -112,6 +241,24 @@ export default function Import() {
     }
   }
 
+  async function undo(item) {
+    const ok = window.confirm(
+      `Undo “${item.filename}”?\n\nThe ${item.imported_count} imported members will be deactivated, their memberships cancelled and their payments voided. Nothing is deleted. This only works within 24 hours and if none of them have checked in or paid since.`,
+    );
+    if (!ok) return;
+    setError("");
+    setNotice("");
+    try {
+      await api(`/imports/${item.id}/undo/`, { method: "POST" });
+      setNotice(`Import “${item.filename}” was undone.`);
+      setBatch(null);
+      setFile(null);
+      setReload((n) => n + 1);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
   function startOver() {
     setBatch(null);
     setFile(null);
@@ -125,40 +272,58 @@ export default function Import() {
       <div className="mx-auto max-w-3xl space-y-6">
         <h1 className="text-2xl font-bold text-emerald-400">Import members</h1>
         {error && <p className="text-sm text-red-400">{error}</p>}
+        {notice && <p className="rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-400">{notice}</p>}
 
-        <section className="space-y-4 rounded-2xl bg-slate-800/50 p-6">
+        <section className="space-y-5 rounded-2xl bg-slate-800/50 p-6">
+          <Stepper step={1} />
           <p className="text-slate-300">
-            Bring your existing members in from a spreadsheet. You review everything
-            first, and nothing is saved until you confirm.
+            Bring your existing members in from a spreadsheet. You review everything first, and
+            nothing is saved until you confirm.
           </p>
-          <a
-            href="/api/imports/template/"
-            className="inline-block rounded-lg border border-slate-600 px-4 py-2 text-sm hover:bg-slate-800"
-          >
-            Download the template (CSV)
-          </a>
-          <ul className="list-disc space-y-1 pl-5 text-sm text-slate-400">
-            <li>Only <b>full_name</b> and <b>phone</b> are required. Up to 2,000 rows and 2 MB, as .csv or .xlsx.</li>
-            <li>A membership is created only when <b>both</b> the plan and the start date are filled in.</li>
-            <li>Money needs <b>amount_paid</b>, a <b>payment_method</b> (cash, upi, bank transfer) and a start date, which is used as the payment date.</li>
-            <li>Dates can be 2026-11-30 or 30-11-2026.</li>
-            <li>A member whose phone already exists is skipped and never changed.</li>
-          </ul>
 
-          <form onSubmit={upload} className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <input
-              type="file"
-              accept=".csv,.xlsx"
-              onChange={(e) => setFile(e.target.files[0] ?? null)}
-              className="w-full text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-700 file:px-3 file:py-2 file:text-slate-100"
-            />
-            <button
-              type="submit"
-              disabled={!file || busy}
-              className="rounded-lg bg-emerald-500 px-4 py-2 font-semibold text-slate-900 hover:bg-emerald-400 disabled:opacity-50"
+          <div className="space-y-3">
+            <a
+              href="/api/imports/template/"
+              className="inline-block rounded-lg border border-slate-600 px-4 py-2 text-sm hover:bg-slate-800"
             >
-              {busy ? "Checking..." : "Upload and check"}
-            </button>
+              Download the template (CSV)
+            </a>
+            <div>
+              <p className="mb-2 text-xs uppercase tracking-wide text-slate-500">
+                Column names must match exactly (* required)
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {COLS.map(([name, required]) => (
+                  <span
+                    key={name}
+                    className={`rounded-md px-2 py-1 font-mono text-xs ${
+                      required ? "bg-emerald-500/15 text-emerald-400" : "bg-slate-700/70 text-slate-300"
+                    }`}
+                  >
+                    {name}
+                    {required ? "*" : ""}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <p className="text-xs text-slate-500">
+              A membership is created only when both <b>membership_plan</b> and <b>start_date</b> are filled.
+              Money needs <b>amount_paid</b> and a <b>payment_method</b> (cash, upi, bank transfer). Dates can be
+              2026-11-30 or 30-11-2026. A member whose phone already exists is skipped and never changed.
+            </p>
+          </div>
+
+          <form onSubmit={upload} className="space-y-3">
+            <Dropzone file={file} onFile={setFile} onError={setError} />
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={!file || busy}
+                className="whitespace-nowrap rounded-lg bg-emerald-500 px-5 py-2 font-semibold text-slate-900 hover:bg-emerald-400 disabled:opacity-50"
+              >
+                {busy ? "Checking..." : "Upload and check"}
+              </button>
+            </div>
           </form>
         </section>
 
@@ -171,18 +336,14 @@ export default function Import() {
               className="flex w-full items-center justify-between rounded-xl border border-slate-700 px-5 py-4 text-left transition-colors duration-150 hover:bg-slate-800"
             >
               <span className="flex items-center gap-3">
-                <span className="text-sm font-semibold uppercase text-slate-400">
-                  Earlier imports
-                </span>
+                <span className="text-sm font-semibold uppercase text-slate-400">Earlier imports</span>
                 <span className="rounded-full bg-slate-700 px-2.5 py-0.5 text-xs font-medium text-slate-300">
                   {history ? history.length : 0}
                 </span>
               </span>
               <ChevronDown
                 size={20}
-                className={`text-slate-400 transition-transform duration-200 ${
-                  historyOpen ? "rotate-180" : ""
-                }`}
+                className={`text-slate-400 transition-transform duration-200 ${historyOpen ? "rotate-180" : ""}`}
               />
             </button>
           </h2>
@@ -196,25 +357,49 @@ export default function Import() {
               ) : (
                 <ul className="space-y-2">
                   {history.map((item) => (
-                    <li
-                      key={item.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-800/50 p-4"
-                    >
-                      <div>
-                        <p className="font-medium">{item.filename}</p>
-                        <p className="text-sm text-slate-400">
-                          {formatDateTime(item.created_at)} ·{" "}
-                          {item.status === "completed"
-                            ? `imported ${item.imported_count}, skipped ${item.skipped_count}`
-                            : `preview: ${item.valid_count} valid, ${item.invalid_count} invalid, ${item.duplicate_count} duplicate`}
-                        </p>
+                    <li key={item.id} className="rounded-2xl bg-slate-800/50 p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <p className="font-medium">
+                            {item.filename}
+                            {item.undone_at && (
+                              <span className="ml-2 rounded-full bg-slate-700 px-2 py-0.5 text-xs text-slate-400">
+                                Undone
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            {formatDateTime(item.created_at)}
+                            {item.created_by_name ? ` · by ${item.created_by_name}` : ""}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => openBatch(item.id)}
+                            className="text-left text-sm text-slate-300 hover:text-emerald-400 hover:underline"
+                          >
+                            {item.status === "completed"
+                              ? `${item.imported_count} imported · ${item.duplicate_count} skipped · ${item.invalid_count} errors`
+                              : `Preview only · ${item.valid_count} ready · ${item.duplicate_count} skipped · ${item.invalid_count} errors`}
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {item.can_undo && (
+                            <button
+                              type="button"
+                              onClick={() => undo(item)}
+                              className="flex items-center gap-1.5 rounded-lg border border-red-500/40 px-3 py-1 text-sm text-red-400 hover:bg-red-500/10"
+                            >
+                              <Undo2 size={14} /> Undo import
+                            </button>
+                          )}
+                          <button
+                            onClick={() => openBatch(item.id)}
+                            className="rounded-lg border border-slate-600 px-3 py-1 text-sm hover:bg-slate-800"
+                          >
+                            View
+                          </button>
+                        </div>
                       </div>
-                      <button
-                        onClick={() => openBatch(item.id)}
-                        className="rounded-lg border border-slate-600 px-3 py-1 text-sm hover:bg-slate-800"
-                      >
-                        View
-                      </button>
                     </li>
                   ))}
                 </ul>
@@ -232,7 +417,7 @@ export default function Import() {
   const rows = batch.rows.filter((row) => {
     if (filter === "all") return true;
     if (filter === "valid") return OK_STATUSES.includes(row.status);
-    return !OK_STATUSES.includes(row.status); // "problems"
+    return !OK_STATUSES.includes(row.status);
   });
 
   return (
@@ -241,7 +426,11 @@ export default function Import() {
         <div>
           <h1 className="text-2xl font-bold text-emerald-400">{batch.filename}</h1>
           <p className="text-sm text-slate-400">
-            {completed ? "Import completed." : "Preview only: nothing has been saved yet."}
+            {batch.undone_at
+              ? "This import was undone."
+              : completed
+                ? "Import completed."
+                : "Preview only: nothing has been saved yet."}
           </p>
         </div>
         <button onClick={startOver} className="text-sm text-slate-400 hover:underline">
@@ -249,22 +438,19 @@ export default function Import() {
         </button>
       </div>
 
+      <Stepper step={completed ? 3 : 2} />
+
       {error && <p className="text-sm text-red-400">{error}</p>}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="flex flex-wrap items-center gap-2">
         {completed ? (
-          <>
-            <Stat label="Imported" value={batch.imported_count} tone="text-emerald-400" />
-            <Stat label="Skipped" value={batch.skipped_count} tone="text-amber-400" />
-          </>
+          <Pill tone="green">Imported ({batch.imported_count})</Pill>
         ) : (
-          <>
-            <Stat label="Rows in file" value={batch.total_rows} />
-            <Stat label="Ready to import" value={batch.valid_count} tone="text-emerald-400" />
-          </>
+          <Pill tone="green">Ready to import ({batch.valid_count})</Pill>
         )}
-        <Stat label="Invalid" value={batch.invalid_count} tone="text-red-400" />
-        <Stat label="Duplicates" value={batch.duplicate_count} tone="text-amber-400" />
+        <Pill tone="gray">Skipped duplicates ({batch.duplicate_count})</Pill>
+        <Pill tone="red">Errors to fix ({batch.invalid_count})</Pill>
+        <span className="text-sm text-slate-500">{batch.total_rows} rows in file</span>
       </div>
 
       {ignored.length > 0 && (
@@ -272,29 +458,51 @@ export default function Import() {
       )}
       {!completed && warningCount > 0 && (
         <p className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-400">
-          {warningCount} row(s) will be imported <b>without a membership</b> because the plan or
-          the start date is missing.
+          {warningCount} row(s) will be imported <b>without a membership</b> because the plan or the
+          start date is missing.
         </p>
       )}
 
       {!completed && (
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            onClick={confirm}
-            disabled={busy || batch.valid_count === 0}
-            className="rounded-lg bg-emerald-500 px-4 py-2 font-semibold text-slate-900 hover:bg-emerald-400 disabled:opacity-50"
-          >
-            {busy ? "Importing..." : `Import ${batch.valid_count} valid row(s)`}
-          </button>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              onClick={confirm}
+              disabled={busy || batch.valid_count === 0}
+              className="whitespace-nowrap rounded-lg bg-emerald-500 px-4 py-2 font-semibold text-slate-900 hover:bg-emerald-400 disabled:opacity-50"
+            >
+              {busy ? "Importing..." : `Import ${batch.valid_count} valid row(s)`}
+            </button>
+            {batch.invalid_count > 0 && (
+              <button
+                onClick={() => downloadErrorRows(batch)}
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-600 px-4 py-2 text-sm hover:bg-slate-800"
+              >
+                <Download size={15} /> Download {batch.invalid_count} error row(s)
+              </button>
+            )}
+          </div>
           <p className="text-sm text-slate-400">
-            Invalid and duplicate rows are skipped. Existing members are never changed.
+            Invalid and duplicate rows are skipped. Existing members are never changed. You can import
+            the valid rows now, then fix the error rows in Excel and upload them again.
           </p>
         </div>
       )}
       {completed && (
-        <Link to="/members" className="inline-block text-emerald-400 hover:underline">
-          View members
-        </Link>
+        <div className="flex flex-wrap items-center gap-4">
+          <Link to="/members" className="text-emerald-400 hover:underline">
+            View members
+          </Link>
+          {batch.can_undo && (
+            <button
+              type="button"
+              onClick={() => undo(batch)}
+              className="flex items-center gap-1.5 rounded-lg border border-red-500/40 px-3 py-1 text-sm text-red-400 hover:bg-red-500/10"
+            >
+              <Undo2 size={14} /> Undo import
+            </button>
+          )}
+        </div>
       )}
 
       <div className="flex gap-2 text-sm">

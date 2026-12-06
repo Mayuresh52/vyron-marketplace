@@ -12,6 +12,7 @@ from gyms.tenancy import TenantModelViewSet
 
 from .models import MemberImport
 from .parsing import COLUMNS, ImportFileError
+from .rollback import undo_import
 from .serializers import ImportDetailSerializer, ImportSummarySerializer
 from .services import confirm_import, create_preview
 
@@ -55,6 +56,12 @@ class MemberImportViewSet(TenantModelViewSet):
     def confirm(self, request, pk=None):
         record = self.get_object()  # other gyms' imports are 404 here
         record = confirm_import(record_id=record.pk, gym=request.gym, user=request.user)
+        return Response(self.get_serializer(record).data)
+
+    @action(detail=True, methods=["post"])
+    def undo(self, request, pk=None):
+        record = self.get_object()
+        record = undo_import(record_id=record.pk, gym=request.gym, user=request.user)
         return Response(self.get_serializer(record).data)
 
     @action(detail=False, methods=["get"], url_path="template")

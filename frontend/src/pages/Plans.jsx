@@ -6,7 +6,7 @@ import { useAuth } from "../AuthContext";
 import Field from "../components/Field";
 import { formatMoney } from "../format";
 
-const EMPTY = { name: "", duration_days: "", price: "" };
+const EMPTY = { name: "", duration_days: "", price: "", bonus_cp: "" };
 const DURATION_CHIPS = [30, 90, 180, 365];
 
 const rupees = (n) => `₹${Math.round(n).toLocaleString("en-IN")}`;
@@ -104,6 +104,7 @@ export default function Plans() {
       name: plan.name,
       duration_days: String(plan.duration_days),
       price: plan.price,
+      bonus_cp: plan.bonus_cp ? String(plan.bonus_cp) : "",
     });
     setFormError("");
     setNotice("");
@@ -128,6 +129,7 @@ export default function Plans() {
           name: form.name.trim(),
           duration_days: Number(form.duration_days),
           price: form.price,
+          bonus_cp: form.bonus_cp === "" ? 0 : Number(form.bonus_cp),
         },
       });
       setNotice(editingId ? "Plan updated." : "Plan added.");
@@ -281,6 +283,14 @@ export default function Plans() {
                       </p>
                     )}
 
+                    {plan.bonus_cp > 0 && (
+                      <p className="mt-3">
+                        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-400">
+                          +{plan.bonus_cp} CP on full payment
+                        </span>
+                      </p>
+                    )}
+
                     <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
                       <button
                         type="button"
@@ -376,6 +386,22 @@ export default function Plans() {
                 That is about {rupees(perMonth(previewPrice, previewDays))} per month.
               </p>
             )}
+            <div className="space-y-1">
+              <Field
+                label="Bonus CP on full payment (optional)"
+                type="number"
+                min="0"
+                max="100000"
+                step="1"
+                placeholder="e.g. 200"
+                value={form.bonus_cp}
+                onChange={set("bonus_cp")}
+              />
+              <p className="text-xs text-slate-500">
+                The member gets these CP once the plan is paid in full. Leave empty for no bonus.
+                Changing it never affects plans already sold.
+              </p>
+            </div>
             {!isOwner && (
               <p className="text-xs text-slate-500">
                 The owner is notified when you add or change a plan.

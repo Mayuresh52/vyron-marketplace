@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowDown, ArrowUp, ArrowUpDown, MessageCircle, MoreHorizontal } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, MessageCircle, MoreHorizontal, Zap } from "lucide-react";
 import { api, errorText } from "../api";
 import { useAuth } from "../AuthContext";
 import { formatDate, formatMoney } from "../format";
@@ -60,7 +60,21 @@ function Dues({ member }) {
     </span>
   );
 }
-
+function CpPill({ member }) {
+  if (typeof member.cp_balance !== "number") return null;
+  return (
+    <span className="mt-1 block">
+      <span
+        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
+          member.cp_balance > 0 ? "bg-amber-500/15 text-amber-400" : "bg-slate-700/60 text-slate-400"
+        }`}
+      >
+        <Zap size={12} />
+        {member.cp_balance} CP
+      </span>
+    </span>
+  );
+}
 function reminderMessage(member, gymName) {
   const sub = member.current_subscription;
   const due = Number(member.pending_due || 0);
@@ -547,6 +561,7 @@ export default function Members() {
                   <td className="py-3 text-slate-300">{member.phone}</td>
                   <td className="py-3 text-slate-300">
                     {member.current_subscription ? member.current_subscription.plan_name : "—"}
+                    <CpPill member={member} />                    
                   </td>
                   <td className="py-3">
                     <Expiry sub={member.current_subscription} />
@@ -592,6 +607,7 @@ export default function Members() {
                   </span>
                   {member.current_subscription && <Expiry sub={member.current_subscription} />}
                   {canDesk && <Dues member={member} />}
+                  <CpPill member={member} />                  
                 </div>
               </li>
             ))}

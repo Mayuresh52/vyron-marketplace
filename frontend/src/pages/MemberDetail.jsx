@@ -19,10 +19,102 @@ const STATUS_STYLE = {
   expired: "bg-slate-700 text-slate-400",
   cancelled: "bg-red-500/20 text-red-400",
 };
+function renewMessage(result) {
+  let text = "New subscription added.";
+  const l = result.loyalty;
+  if (l && l.cp_spent > 0) text += ` ${l.cp_spent} CP used for a ${formatMoney(l.discount)} discount.`;
+  if (l && l.bonus_credited > 0) text += ` +${l.bonus_credited} CP credited.`;
+  return text;
+}
 
+function CouponPicker({ member, plan, couponId, setCouponId, pay, setPay, payEnabled }) {
+  const [data, setData] = useState(null);
+  const planId = plan ? plan.id : null;
+
+  useEffect(() => {
+    setCouponId("");
+    setData(null);
+    if (!planId) return undefined;
+    let cancelled = false;
+    api(`/members/${member.id}/coupons/?plan=${planId}`)
+      .then((result) => {
+        if (!cancelled) setData(result);
+      })
+      .catch(() => {
+        if (!cancelled) setData(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [planId, member.id, setCouponId]);
+
+  if (!plan) return null;
+
+  const coupons = data ? data.coupons : [];
+  const chosen = coupons.find((c) => String(c.id) === String(couponId));
+  const discount = chosen ? Number(chosen.discount) : 0;
+  const total = Math.max(0, Number(plan.price) - discount);
+  const bonus = plan.bonus_cp || 0;
+  const paying = payEnabled ? Number(pay.amount || 0) : 0;
+  const fullyPaid = paying > 0 && paying >= total - 0.004;
+
+  function pick(coupon) {
+    const on = String(couponId) === String(coupon.id);
+    setCouponId(on ? "" : String(coupon.id));
+    const off = on ? 0 : Number(coupon.discount);
+    setPay((cur) => ({ ...cur, amount: (Number(plan.price) - off).toFixed(2) }));
+  }
+
+  return (
+    <div className="space-y-3">
+      {coupons.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-sm text-slate-400">CP coupons (member has {data.cp_balance} CP)</p>
+          {coupons.map((c) => {
+            const on = String(couponId) === String(c.id);
+            return c.usable ? (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => pick(c)}
+                className={`w-full rounded-lg border px-3 py-2 text-left text-sm ${
+                  on
+                    ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
+                    : "border-slate-600 text-slate-200 hover:bg-slate-800"
+                }`}
+              >
+                {on ? "Applied: " : "Apply "}
+                {c.cp_required} CP coupon: {Number(c.discount_percent)}% OFF (-{formatMoney(c.discount)})
+              </button>
+            ) : (
+              <p key={c.id} className="text-xs text-slate-500">
+                {c.name}: needs {c.cp_needed} more CP
+              </p>
+            );
+          })}
+        </div>
+      )}
+      {chosen && (
+        <p className="text-sm text-emerald-400">
+          Total after coupon: {formatMoney(total)} ({chosen.cp_required} CP will be used)
+        </p>
+      )}
+      {bonus > 0 && (
+        <p className="text-sm text-amber-400">
+          {fullyPaid
+            ? `+${bonus} CP will be credited immediately upon payment`
+            : paying > 0
+              ? `Partial payment: +${bonus} CP will unlock once full dues are cleared`
+              : `Pay the full amount to earn +${bonus} CP`}
+        </p>
+      )}
+    </div>
+  );
+}
 function RenewPanel({ member, plans, onDone }) {
   const [planId, setPlanId] = useState("");
   const [startDate, setStartDate] = useState("");
+  const [couponId, setCouponId] = useState("");  
   const [payEnabled, setPayEnabled] = useState(true);
   const [pay, setPay] = useState({ amount: "", method: "cash", reference: "" });
   const [error, setError] = useState("");
@@ -41,12 +133,13 @@ function RenewPanel({ member, plans, onDone }) {
     setBusy(true);
     const body = { plan: Number(planId) };
     if (startDate) body.start_date = startDate;
+    if (couponId) body.reward_tier = Number(couponId);    
     if (payEnabled && pay.amount) {
       body.payment = { amount: pay.amount, method: pay.method, reference: pay.reference.trim() };
     }
     try {
       const result = await api(`/members/${member.id}/renew/`, { method: "POST", body });
-      onDone("New subscription added.", {
+      onDone(renewMessage(result), {
         payment: result.payment,
         planName: result.subscription ? result.subscription.plan_name : "",
       });
@@ -78,7 +171,8 @@ function RenewPanel({ member, plans, onDone }) {
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
           />
-          <label className="flex items-center gap-2 text-sm text-slate-300">
+<CouponPicker member={member} plan={plans.find((p) => String(p.id) === planId)} couponId={couponId} setCouponId={setCouponId} pay={pay} setPay={setPay} payEnabled={payEnabled} />
+<label className="flex items-center gap-2 text-sm text-slate-300">      
             <input
               type="checkbox"
               checked={payEnabled}

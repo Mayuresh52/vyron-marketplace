@@ -4,15 +4,19 @@ import {
   Activity,
   CircleCheck,
   CircleX,
+  Gift,
   Maximize2,
+  MessageCircle,
   Trash2,
   TriangleAlert,
   Users,
   X,
+  Zap,
 } from "lucide-react";
 import { api, errorText } from "../api";
 import { useAuth } from "../AuthContext";
 import { formatDateTime, formatMoney } from "../format";
+import { whatsappLink } from "../whatsapp";
 
 const CARD = {
   ok: { box: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300", Icon: CircleCheck },
@@ -66,9 +70,116 @@ function Pill({ icon: Icon, label, value }) {
   );
 }
 
+// The text that goes into the WhatsApp chat. The receptionist reads it and presses Send.
+function progressMessage(member, loyalty, gymName) {
+  const { cp_balance, ready_tier, next_tier } = loyalty;
+  let text = `Hi ${member.full_name}, you now have ${cp_balance} CP at ${gymName}.`;
+  if (ready_tier) {
+    text += ` Your ${ready_tier.name} coupon (${ready_tier.discount_percent}% off your next renewal) is ready to use!`;
+  }
+  if (next_tier) {
+    const visits = next_tier.visits_needed
+      ? ` (about ${next_tier.visits_needed} more check-ins)`
+      : "";
+    text += ` Only ${next_tier.cp_needed} CP more${visits} to unlock ${next_tier.discount_percent}% off.`;
+  }
+  return text;
+}
+
+// The CP part of the result card: what was earned, progress, and a ready reward.
+function LoyaltyPanel({ outcome, gymName, kiosk }) {
+  const { loyalty, claimed, member } = outcome;
+
+  // Second check-in on the same day: the server refused it, so no CP was given.
+  if (claimed) {
+    return (
+      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/10 pt-4">
+        <span className="rounded-full bg-slate-700/70 px-3 py-1 text-sm text-slate-300">
+          Daily CP already claimed
+        </span>
+        {typeof member?.cp_balance === "number" && (
+          <span className="text-sm text-slate-300">Balance: {member.cp_balance} CP</span>
+        )}
+      </div>
+    );
+  }
+
+  if (!loyalty || !loyalty.enabled) return null;
+
+  const { awarded, promo_title, cp_balance, ready_tier, next_tier } = loyalty;
+  const percent = next_tier
+    ? Math.max(0, Math.min(100, Math.round((cp_balance / next_tier.cp_required) * 100)))
+    : 0;
+  const link =
+    !kiosk && (ready_tier || next_tier)
+      ? whatsappLink(member.phone, progressMessage(member, loyalty, gymName))
+      : null;
+
+  return (
+    <div className="mt-4 space-y-3 border-t border-white/10 pt-4">
+      <div className="flex flex-wrap items-center gap-2">
+        {awarded > 0 && (
+          <span
+            className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold ${
+              promo_title ? "bg-amber-500/20 text-amber-300" : "bg-emerald-500/20 text-emerald-300"
+            }`}
+          >
+            <Zap size={14} />
+            {promo_title ? `${promo_title}: +${awarded} CP earned!` : `+${awarded} CP`}
+          </span>
+        )}
+        <span className="text-sm text-slate-300">Balance: {cp_balance} CP</span>
+      </div>
+
+      {ready_tier && (
+        <p className="flex items-center gap-2 rounded-lg bg-amber-500/15 px-3 py-2 text-sm font-semibold text-amber-300">
+          <Gift size={16} className="shrink-0" />
+          Reward Ready: {ready_tier.cp_required} CP ({ready_tier.discount_percent}% Renewal Coupon
+          Available)
+        </p>
+      )}
+
+      {next_tier && (
+        <div className="space-y-1.5">
+          <div
+            className="h-2 overflow-hidden rounded-full bg-slate-700"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            aria-label="Progress to the next coupon"
+          >
+            <div className="h-full rounded-full bg-emerald-400" style={{ width: `${percent}%` }} />
+          </div>
+          <p className="text-sm text-slate-300">
+            {cp_balance} / {next_tier.cp_required} CP ·{" "}
+            {next_tier.visits_needed
+              ? `${next_tier.visits_needed} more check-in${next_tier.visits_needed === 1 ? "" : "s"}`
+              : `${next_tier.cp_needed} CP to go`}{" "}
+            to unlock {next_tier.discount_percent}% OFF
+          </p>
+        </div>
+      )}
+
+      {link && (
+        <a
+          href={link}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/60 px-3 py-1.5 text-sm font-medium text-emerald-300 hover:bg-emerald-500/10"
+        >
+          <MessageCircle size={15} />
+          WhatsApp Progress
+        </a>
+      )}
+    </div>
+  );
+}
+
 export default function CheckIn() {
   const { session } = useAuth();
   const isOwner = session.role === "owner";
+  const gymName = session.gym?.name || "our gym";
   const inputRef = useRef(null);
   const seen = useRef({}); // member id -> member, so recent rows can show plan and dues
 
@@ -76,7 +187,7 @@ export default function CheckIn() {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState([]);
-  const [outcome, setOutcome] = useState(null); // { kind, title, detail, member }
+  const [outcome, setOutcome] = useState(null); // { kind, title, detail, member, loyalty?, claimed? }
   const [busyId, setBusyId] = useState(null);
   const [recent, setRecent] = useState(null);
   const [todayCount, setTodayCount] = useState(null);
@@ -135,7 +246,7 @@ export default function CheckIn() {
   // In kiosk mode the result card clears itself so the next person sees a clean screen.
   useEffect(() => {
     if (!kiosk || !outcome) return;
-    const timer = setTimeout(() => setOutcome(null), 6000);
+    const timer = setTimeout(() => setOutcome(null), 8000);
     return () => clearTimeout(timer);
   }, [kiosk, outcome]);
 
@@ -172,9 +283,16 @@ export default function CheckIn() {
         body: { member: member.id, override },
       });
       const plan = result.membership;
+      const loyalty = result.loyalty || null;
       const due = kiosk ? 0 : Number(member.pending_due || 0);
       if (!plan) {
-        setOutcome({ kind: "warn", member, title: "Allowed", detail: "No active plan · recorded" });
+        setOutcome({
+          kind: "warn",
+          member,
+          loyalty,
+          title: "Allowed",
+          detail: "No active plan · recorded",
+        });
       } else {
         const soon = plan.days_left <= 7;
         const left =
@@ -186,6 +304,7 @@ export default function CheckIn() {
         setOutcome({
           kind,
           member,
+          loyalty,
           title: kind === "ok" ? "Access Granted" : "Allowed",
           detail: parts.join(" · "),
         });
@@ -201,6 +320,7 @@ export default function CheckIn() {
         setOutcome({
           kind: "warn",
           member,
+          claimed: true,
           title: "Already checked in",
           detail: ago(earlier?.checked_in_at),
         });
@@ -319,31 +439,34 @@ export default function CheckIn() {
         />
 
         {outcome && (
-          <div className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-5 ${card.box}`}>
-            <div className="flex items-center gap-4">
-              <card.Icon size={40} className="shrink-0" />
-              <div>
-                {outcome.member && <p className="text-sm opacity-80">{outcome.member.full_name}</p>}
-                <p className="text-2xl font-bold">{outcome.title}</p>
-                <p className="text-base">{outcome.detail}</p>
+          <div className={`rounded-2xl border p-5 ${card.box}`}>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <card.Icon size={40} className="shrink-0" />
+                <div>
+                  {outcome.member && <p className="text-sm opacity-80">{outcome.member.full_name}</p>}
+                  <p className="text-2xl font-bold">{outcome.title}</p>
+                  <p className="text-base">{outcome.detail}</p>
+                </div>
               </div>
+              {outcome.kind === "blocked" && !kiosk && (
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    to={`/members/${outcome.member.id}?renew=1`}
+                    className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-emerald-400"
+                  >
+                    Renew Now
+                  </Link>
+                  <button
+                    onClick={admitAnyway}
+                    className="rounded-lg border border-red-400 px-4 py-2 text-sm hover:bg-red-500/10"
+                  >
+                    Admit anyway
+                  </button>
+                </div>
+              )}
             </div>
-            {outcome.kind === "blocked" && !kiosk && (
-              <div className="flex flex-wrap gap-2">
-                <Link
-                  to={`/members/${outcome.member.id}?renew=1`}
-                  className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-emerald-400"
-                >
-                  Renew Now
-                </Link>
-                <button
-                  onClick={admitAnyway}
-                  className="rounded-lg border border-red-400 px-4 py-2 text-sm hover:bg-red-500/10"
-                >
-                  Admit anyway
-                </button>
-              </div>
-            )}
+            <LoyaltyPanel outcome={outcome} gymName={gymName} kiosk={kiosk} />
           </div>
         )}
 

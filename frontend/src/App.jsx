@@ -18,6 +18,7 @@ import PlanDetail from "./pages/PlanDetail";
 import Payments from "./pages/Payments";
 import Receipt from "./pages/Receipt";
 import Settings from "./pages/Settings";
+import Rewards from "./pages/Rewards";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import ChangePassword from "./pages/ChangePassword";
@@ -111,19 +112,24 @@ export default function App() {
         <Route
           path="/payments"
           element={<FrontDesk><Payments /></FrontDesk>}
-        />        
+        />
         <Route
           path="/lists/:group"
           element={<FrontDesk><MemberList /></FrontDesk>}
-        />        
+        />
         <Route
           path="/workouts"
           element={<MemberRead><Workouts /></MemberRead>}
-        />        
+        />
 
         <Route
           path="/import"
           element={<OwnerOnly><Import /></OwnerOnly>}
+        />
+
+        <Route
+          path="/rewards"
+          element={<OwnerOnly><Rewards /></OwnerOnly>}
         />
 
         <Route

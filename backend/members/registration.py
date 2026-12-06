@@ -77,6 +77,7 @@ class MemberRegistrationSerializer(serializers.Serializer):
             plan=plan,
             plan_name=plan.name,  # copied, so price changes never rewrite history
             price=plan.price,
+            bonus_cp=plan.bonus_cp,
             start_date=validated_data["start_date"],
             end_date=validated_data["end_date"],
             created_by=user,

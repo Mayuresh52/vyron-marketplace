@@ -14,7 +14,8 @@ class MembershipPlan(TenantOwnedModel):
     price = models.DecimalField(
         max_digits=10, decimal_places=2, validators=[MinValueValidator(0)]
     )
-    is_active = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=True)  # cached total of the CP ledger
+    bonus_cp = models.PositiveIntegerField(default=0)  # CP given when fully paid
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -45,6 +46,10 @@ class MemberSubscription(TenantOwnedModel):
     start_date = models.DateField()
     end_date = models.DateField()  # inclusive
     is_cancelled = models.BooleanField(default=False)
+    # Copied from the plan at purchase, like plan_name and price.
+    bonus_cp = models.PositiveIntegerField(default=0)
+    loyalty_discount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    loyalty_cp_spent = models.PositiveIntegerField(default=0)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,

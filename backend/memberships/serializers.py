@@ -14,7 +14,7 @@ class MembershipPlanSerializer(serializers.ModelSerializer):
     class Meta:
         model = MembershipPlan
         # 'gym' is deliberately NOT listed: clients can never set or change it.
-        fields = ["id", "name", "duration_days", "price", "is_active"]
+        fields = ["id", "name", "duration_days", "price", "bonus_cp", "is_active"]
 
     def validate_name(self, value):
         gym = self.context["request"].gym
@@ -41,6 +41,9 @@ class SubscriptionSerializer(serializers.ModelSerializer):
             "plan",
             "plan_name",
             "price",
+            "bonus_cp",
+            "loyalty_discount",
+            "loyalty_cp_spent",
             "start_date",
             "end_date",
             "status",
@@ -49,7 +52,16 @@ class SubscriptionSerializer(serializers.ModelSerializer):
         ]
         # The client sends member, plan and optionally start_date. Everything
         # else is decided by the server.
-        read_only_fields = ["plan_name", "price", "end_date", "is_cancelled", "created_at"]
+        read_only_fields = [
+            "plan_name",
+            "price",
+            "bonus_cp",
+            "loyalty_discount",
+            "loyalty_cp_spent",
+            "end_date",
+            "is_cancelled",
+            "created_at",
+        ]
         extra_kwargs = {"start_date": {"required": False}}
 
     def get_status(self, obj):
@@ -95,5 +107,6 @@ class SubscriptionSerializer(serializers.ModelSerializer):
             end_date=end,
             plan_name=plan.name,  # copied, so price changes never rewrite history
             price=plan.price,
+            bonus_cp=plan.bonus_cp,
         )
         return attrs

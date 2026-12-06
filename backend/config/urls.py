@@ -20,6 +20,7 @@ urlpatterns = [
     path("api/", include("workouts.urls")),
     path("api/", include("reports.urls")),
     path("api/", include("notifications.urls")),
+    path("api/", include("loyalty.urls")),
     path("api/gym/logo/", GymLogoView.as_view(), name="gym-logo"),
     path("api/gym/", GymProfileView.as_view(), name="gym-profile"),  
     path("api/receipts/<str:token>/", PublicReceiptView.as_view(), name="public-receipt"),  

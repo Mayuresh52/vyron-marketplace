@@ -12,6 +12,8 @@ from gyms.pagination import StandardPagination
 from gyms.tenancy import TenantModelViewSet
 from gyms.timeutils import gym_today
 
+from loyalty.services import refund_coupon, reverse_plan_bonus_if_unpaid
+
 from .models import MemberSubscription, MembershipPlan
 from .serializers import MembershipPlanSerializer, SubscriptionSerializer
 
@@ -118,5 +120,8 @@ class SubscriptionViewSet(TenantModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         subscription.is_cancelled = True
-        subscription.save(update_fields=["is_cancelled"])
+        with transaction.atomic():
+            subscription.save(update_fields=["is_cancelled"])
+            reverse_plan_bonus_if_unpaid(subscription)
+            refund_coupon(subscription)
         return Response(self.get_serializer(subscription).data)

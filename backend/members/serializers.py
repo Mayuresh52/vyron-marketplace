@@ -26,10 +26,11 @@ class MemberSerializer(serializers.ModelSerializer):
             "emergency_contact",
             "current_subscription",
             "pending_due",
+            "cp_balance",
             "is_active",
             "created_at",
         ]
-        read_only_fields = ["id", "created_at"]
+        read_only_fields = ["id", "created_at", "cp_balance"]
 
     def get_pending_due(self, obj):
         """Same rule as the Payments page. Never sent to trainers."""

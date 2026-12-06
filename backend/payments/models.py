@@ -85,6 +85,18 @@ class Payment(TenantOwnedModel):
                 receipt = ensure_receipt(self)
                 transaction.on_commit(lambda: email_new_receipt(receipt.pk))
 
+            # CP: give the plan bonus when the dues reach zero, take it back on a void.
+            if self.subscription_id:
+                from loyalty.services import (
+                    credit_plan_bonus_if_paid,
+                    reverse_plan_bonus_if_unpaid,
+                )
+
+                if creating and not self.is_void:
+                    credit_plan_bonus_if_paid(self.subscription)
+                elif self.is_void:
+                    reverse_plan_bonus_if_unpaid(self.subscription)
+
 
 def new_receipt_token():
     return secrets.token_urlsafe(24)

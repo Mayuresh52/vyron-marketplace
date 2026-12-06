@@ -21,6 +21,7 @@ class Member(TenantOwnedModel):
     emergency_contact = models.CharField(max_length=150, blank=True)
     # Members are deactivated, never deleted, so their history survives.
     is_active = models.BooleanField(default=True)
+    cp_balance = models.IntegerField(default=0)  # cached total of the CP ledger
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,

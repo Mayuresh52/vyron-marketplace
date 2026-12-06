@@ -22,6 +22,8 @@ from memberships.serializers import SubscriptionSerializer
 from payments.serializers import PaymentSerializer
 
 from .models import Member
+from loyalty.services import coupon_preview, plan_bonus_credited, spend_coupon_cp
+
 from .registration import MemberRegistrationSerializer
 from .serializers import MemberSerializer
 
@@ -205,7 +207,7 @@ class MemberViewSet(TenantModelViewSet):
 
     @action(detail=True, methods=["post"])
     def renew(self, request, pk=None):
-        """Sell a new plan to an existing member, with an optional payment."""
+        """Sell a new plan to an existing member, with an optional payment and CP coupon."""
         member = self.get_object()
         data = request.data
 
@@ -220,6 +222,9 @@ class MemberViewSet(TenantModelViewSet):
         context = self.get_serializer_context()
 
         with transaction.atomic():
+            # Lock the member so two renewals can never spend the same CP twice.
+            member = Member.objects.select_for_update().get(pk=member.pk)
+
             subscription_input = {
                 "member": member.id,
                 "plan": data.get("plan"),
@@ -234,10 +239,32 @@ class MemberViewSet(TenantModelViewSet):
             )
             sub_serializer.is_valid(raise_exception=True)
 
+            # Optional CP coupon: lowers the price this subscription is sold at.
+            tier = None
+            extra = {}
+            if data.get("reward_tier"):
+                list_price = sub_serializer.validated_data["price"]
+                tier, discount = coupon_preview(
+                    gym=request.gym,
+                    member=member,
+                    plan=sub_serializer.validated_data["plan"],
+                    tier_id=data["reward_tier"],
+                    price=list_price,
+                )
+                extra = {
+                    "price": list_price - discount,
+                    "loyalty_discount": discount,
+                    "loyalty_cp_spent": tier.cp_required,
+                }
+
             subscription = sub_serializer.save(
                 gym=request.gym,
                 created_by=request.user,
+                **extra,
             )
+
+            if tier:
+                spend_coupon_cp(subscription, tier)
 
             payment = None
 
@@ -257,6 +284,8 @@ class MemberViewSet(TenantModelViewSet):
                     received_by=request.user,
                 )
 
+        member.refresh_from_db(fields=["cp_balance"])
+
         return Response(
             {
                 "subscription": SubscriptionSerializer(
@@ -267,6 +296,12 @@ class MemberViewSet(TenantModelViewSet):
                     PaymentSerializer(payment, context=context).data
                     if payment else None
                 ),
+                "loyalty": {
+                    "cp_balance": member.cp_balance,
+                    "cp_spent": subscription.loyalty_cp_spent,
+                    "discount": subscription.loyalty_discount,
+                    "bonus_credited": plan_bonus_credited(subscription),
+                },
             },
             status=status.HTTP_201_CREATED,
         )

@@ -1,3 +1,4 @@
+from django.db import transaction
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
@@ -6,6 +7,7 @@ from gyms.models import GymMembership
 from gyms.pagination import StandardPagination
 from gyms.params import date_param
 from gyms.tenancy import TenantModelViewSet
+from loyalty.services import award_checkin_cp, reverse_checkin_cp
 
 from .models import Attendance
 from .serializers import AttendanceSerializer
@@ -43,12 +45,18 @@ class AttendanceViewSet(TenantModelViewSet):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)  # member must be in THIS gym
-        attendance, subscription, today = check_in(
-            gym=request.gym,
-            member=serializer.validated_data["member"],
-            user=request.user,
-            override=serializer.validated_data["override"],
-        )
+        member = serializer.validated_data["member"]
+        # The visit and its CP are saved together, or not at all.
+        with transaction.atomic():
+            attendance, subscription, today = check_in(
+                gym=request.gym,
+                member=member,
+                user=request.user,
+                override=serializer.validated_data["override"],
+            )
+            loyalty = award_checkin_cp(
+                gym=request.gym, member=member, attendance=attendance, today=today
+            )
         data = self.get_serializer(attendance).data
         data["membership"] = (
             {
@@ -59,9 +67,15 @@ class AttendanceViewSet(TenantModelViewSet):
             if subscription
             else None
         )
+        data["loyalty"] = loyalty
         return Response(data, status=status.HTTP_201_CREATED)
 
     def destroy(self, request, *args, **kwargs):
         if request.membership.role != Role.OWNER:
             raise PermissionDenied("Only the gym owner can remove a check-in.")
         return super().destroy(request, *args, **kwargs)  # other gyms' rows: 404
+
+    def perform_destroy(self, instance):
+        with transaction.atomic():
+            reverse_checkin_cp(instance)  # take the CP back before the row goes
+            instance.delete()

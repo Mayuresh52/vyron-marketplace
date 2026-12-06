@@ -395,7 +395,9 @@ export default function MemberDetail() {
   const [receiptInfo, setReceiptInfo] = useState(
     (routerLocation.state && routerLocation.state.receipt) || null
   );
-  const [panel, setPanel] = useState(searchParams.get("pay") ? "pay" : null); // "renew" | "pay" | null
+  const [panel, setPanel] = useState(
+    searchParams.get("pay") ? "pay" : searchParams.get("renew") ? "renew" : null
+  ); // "renew" | "pay" | null
   const [reload, setReload] = useState(0);
 
   useEffect(() => {

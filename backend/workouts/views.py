@@ -1,6 +1,3 @@
-from django.shortcuts import render
-
-# Create your views here.
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework.decorators import action
@@ -31,6 +28,26 @@ class WorkoutPlanViewSet(TenantModelViewSet):
         if flag in ("true", "false"):
             queryset = queryset.filter(is_active=(flag == "true"))
         return queryset
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        if self.action in ("list", "retrieve") and getattr(self.request, "gym", None):
+            hide_names = self.request.membership.role == Role.TRAINER
+            rows = (
+                MemberWorkoutPlan.objects.filter(
+                    gym=self.request.gym, is_active=True, source_plan__isnull=False
+                )
+                .order_by("-assigned_at")
+                .values_list("source_plan_id", "member__full_name")
+            )
+            stats = {}
+            for plan_id, name in rows:
+                s = stats.setdefault(plan_id, {"count": 0, "names": []})
+                s["count"] += 1
+                if not hide_names and len(s["names"]) < 4:
+                    s["names"].append(name)
+            context["assign_stats"] = stats
+        return context
 
     def perform_create(self, serializer):
         with transaction.atomic():

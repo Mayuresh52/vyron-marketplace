@@ -1,11 +1,17 @@
 import { useEffect, useState } from "react";
+import { MessageCircle } from "lucide-react";
 import { api, errorText } from "../api";
+import { useAuth } from "../AuthContext";
 import SelectField from "./SelectField";
 import { formatDate } from "../format";
+import { whatsappLink } from "../whatsapp";
+import { planText } from "../workoutText";
 
 const list = (data) => (Array.isArray(data) ? data : data.results);
 
 export default function WorkoutPanel({ member, role }) {
+  const { session } = useAuth();
+  const gymName = session.gym ? session.gym.name : "our gym";
   const canWrite = role !== "receptionist";
   const [current, setCurrent] = useState(undefined); // undefined = loading
   const [templates, setTemplates] = useState([]);
@@ -66,6 +72,7 @@ export default function WorkoutPanel({ member, role }) {
   (current?.items || []).forEach((it) => {
     (days[it.day] = days[it.day] || []).push(it);
   });
+  const shareHref = current ? whatsappLink(member.phone, planText(current, gymName)) : null;
 
   return (
     <section className="space-y-3 rounded-2xl bg-slate-800/50 p-4">
@@ -80,20 +87,36 @@ export default function WorkoutPanel({ member, role }) {
               <span className="font-semibold">{current.name}</span>
               <span className="text-sm text-slate-400"> · since {formatDate(current.start_date)}</span>
             </p>
-            {canWrite && (
-              <button onClick={end} className="text-sm text-slate-400 hover:text-red-400">
-                End plan
-              </button>
-            )}
+            <div className="flex items-center gap-3">
+              {shareHref && (
+                <a
+                  href={shareHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-1.5 text-sm text-emerald-400 hover:underline"
+                >
+                  <MessageCircle size={15} /> Share on WhatsApp
+                </a>
+              )}
+              {canWrite && (
+                <button onClick={end} className="text-sm text-slate-400 hover:text-red-400">
+                  End plan
+                </button>
+              )}
+            </div>
           </div>
           {current.notes && <p className="text-sm text-slate-400">{current.notes}</p>}
           {Object.keys(days).map((day) => (
             <div key={day}>
-              <p className="text-sm font-semibold text-emerald-400">Day {day}</p>
+              <p className="text-sm font-semibold text-emerald-400">
+                Day {day}
+                {days[day][0].day_title ? ` · ${days[day][0].day_title}` : ""}
+              </p>
               <ul className="text-sm text-slate-300">
                 {days[day].map((it, i) => (
                   <li key={i}>
                     {it.exercise} · {it.sets} × {it.reps}
+                    {it.rest_seconds ? ` · rest ${it.rest_seconds}s` : ""}
                     {it.notes ? ` · ${it.notes}` : ""}
                   </li>
                 ))}

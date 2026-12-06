@@ -12,17 +12,38 @@ from .models import MemberWorkoutPlan, WorkoutPlan, WorkoutPlanItem
 class WorkoutPlanItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = WorkoutPlanItem
-        fields = ["day", "order", "exercise", "sets", "reps", "notes"]
-        extra_kwargs = {"day": {"min_value": 1}, "sets": {"min_value": 1}}
+        fields = [
+            "day", "day_title", "order", "exercise", "muscle", "sets", "reps",
+            "rest_seconds", "superset", "notes",
+        ]
+        extra_kwargs = {
+            "day": {"min_value": 1},
+            "sets": {"min_value": 1},
+            "rest_seconds": {"max_value": 3600},
+        }
 
 
 class WorkoutPlanSerializer(serializers.ModelSerializer):
     items = WorkoutPlanItemSerializer(many=True, required=False)
+    assigned_count = serializers.SerializerMethodField()
+    assigned_names = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkoutPlan
-        fields = ["id", "name", "goal", "notes", "is_active", "items", "created_at"]
+        fields = [
+            "id", "name", "goal", "difficulty", "notes", "is_active", "items",
+            "assigned_count", "assigned_names", "created_at",
+        ]
         read_only_fields = ["created_at"]
+
+    def _stats(self, plan):
+        return self.context.get("assign_stats", {}).get(plan.id, {"count": 0, "names": []})
+
+    def get_assigned_count(self, plan):
+        return self._stats(plan)["count"]
+
+    def get_assigned_names(self, plan):
+        return self._stats(plan)["names"]
 
     def validate_items(self, items):
         if len(items) > 100:
@@ -71,7 +92,7 @@ class MemberWorkoutPlanSerializer(serializers.ModelSerializer):
         ]
         extra_kwargs = {"start_date": {"required": False}}
         validators = []  # the view ends the old plan; the database rule still protects us
-        
+
     def validate_member(self, member):
         membership = self.context["request"].membership
         if membership.role == GymMembership.Role.TRAINER:
@@ -87,8 +108,10 @@ class MemberWorkoutPlanSerializer(serializers.ModelSerializer):
         validated_data.setdefault("start_date", gym_today(self.context["request"].gym))
         snapshot = [
             {
-                "day": i.day, "order": i.order, "exercise": i.exercise,
-                "sets": i.sets, "reps": i.reps, "notes": i.notes,
+                "day": i.day, "day_title": i.day_title, "order": i.order,
+                "exercise": i.exercise, "muscle": i.muscle, "sets": i.sets,
+                "reps": i.reps, "rest_seconds": i.rest_seconds,
+                "superset": i.superset, "notes": i.notes,
             }
             for i in plan.items.all()
         ]

@@ -10,6 +10,7 @@ class WorkoutPlan(TenantOwnedModel):
 
     name = models.CharField(max_length=120)
     goal = models.CharField(max_length=120, blank=True)
+    difficulty = models.CharField(max_length=20, blank=True)  # Beginner / Intermediate / Advanced
     notes = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)  # archive instead of delete
     created_by = models.ForeignKey(
@@ -31,10 +32,15 @@ class WorkoutPlanItem(models.Model):
         WorkoutPlan, on_delete=models.CASCADE, related_name="items"
     )
     day = models.PositiveSmallIntegerField(default=1)  # Day 1, Day 2, ...
+    day_title = models.CharField(max_length=60, blank=True)  # "Chest & Triceps"
     order = models.PositiveSmallIntegerField(default=0)
     exercise = models.CharField(max_length=120)
+    muscle = models.CharField(max_length=30, blank=True)
     sets = models.PositiveSmallIntegerField(default=3)
     reps = models.CharField(max_length=20, default="10")  # "10" or "8-12"
+    rest_seconds = models.PositiveSmallIntegerField(default=60)
+    # Exercises of one day that share this number are a superset.
+    superset = models.PositiveSmallIntegerField(null=True, blank=True)
     notes = models.CharField(max_length=255, blank=True)
 
     class Meta:

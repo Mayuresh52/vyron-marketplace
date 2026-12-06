@@ -65,6 +65,10 @@ class StaffMemberSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
+    last_login = serializers.DateTimeField(
+        source="user.last_login",
+        read_only=True,
+    )
     class Meta:
         model = GymMembership
         fields = [
@@ -73,6 +77,7 @@ class StaffMemberSerializer(serializers.ModelSerializer):
             "full_name",
             "email",
             "phone",
+            "last_login",
             "role",
             "is_active",
             "created_at",

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import {
+  ArrowLeft,
   Camera,
   ChevronLeft,
   ChevronRight,
@@ -33,6 +34,9 @@ const NAV = [
   { to: "/settings", label: "Settings", icon: Settings, roles: ["owner"] },
 ];
 
+// Pages that are in the sidebar. They do not need a Back button.
+const TOP_LEVEL_PATHS = new Set(NAV.map((item) => item.to));
+
 const sideLink = ({ isActive }) =>
   `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors duration-150 ${
     isActive
@@ -52,6 +56,37 @@ function initials(name) {
     .slice(0, 2)
     .map((part) => part[0].toUpperCase())
     .join("");
+}
+
+// Shown only on sub-pages (a member, a plan, a list...). It goes back to the page
+// you came from. If there is none (you opened this page directly), it goes to Home.
+function BackButton() {
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const path = location.pathname.length > 1 ? location.pathname.replace(/\/+$/, "") : "/";
+  if (TOP_LEVEL_PATHS.has(path)) return null;
+
+  // "default" is the key of the first page opened in this browser tab.
+  const hasPreviousPage = location.key !== "default";
+
+  function goBack() {
+    if (hasPreviousPage) navigate(-1);
+    else navigate("/", { replace: true });
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={goBack}
+      title={hasPreviousPage ? "Go back" : "Go to Home"}
+      aria-label={hasPreviousPage ? "Go back" : "Go to Home"}
+      className="mb-4 flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 transition-colors duration-150 hover:border-emerald-500 hover:bg-slate-800 hover:text-emerald-400"
+    >
+      <ArrowLeft size={16} />
+      Back
+    </button>
+  );
 }
 
 function GymLogo({ gym, canEdit }) {
@@ -171,7 +206,7 @@ function GymLogo({ gym, canEdit }) {
 
 export default function Layout() {
   const { session, logout } = useAuth();
-  const { user, gym, role } = session;
+  const { gym, role } = session;
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem("gym-sidebar-collapsed") === "1";
@@ -241,28 +276,16 @@ export default function Layout() {
             </nav>
           </div>
 
-          <div className={`rounded-xl bg-slate-800/50 ${collapsed ? "p-1.5" : "p-3"}`}>
-            <div className={`flex items-center gap-3 ${collapsed ? "justify-center" : ""}`}>
-              <span
-                title={collapsed ? user.full_name : undefined}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-sm font-semibold text-emerald-400"
-              >
-                {initials(user.full_name)}
-              </span>
-              {!collapsed && (
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{user.full_name}</p>
-                  <p className="truncate text-xs capitalize text-slate-500">{role}</p>
-                </div>
-              )}
-            </div>
+          <div className="border-t border-slate-800 pt-3">
             <button
               onClick={logout}
               title="Log out"
               aria-label="Log out"
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 py-2 text-sm text-slate-300 transition-colors duration-150 hover:bg-slate-800"
+              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-400 transition-colors duration-150 hover:bg-slate-800 hover:text-red-400 ${
+                collapsed ? "justify-center" : ""
+              }`}
             >
-              <LogOut size={16} />
+              <LogOut size={18} className="shrink-0" />
               {!collapsed && "Log out"}
             </button>
           </div>
@@ -283,6 +306,7 @@ export default function Layout() {
         <TopBar />
 
         <main className="mx-auto max-w-6xl p-4 md:p-8">
+          <BackButton />
           <Outlet />
         </main>
       </div>

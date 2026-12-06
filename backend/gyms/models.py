@@ -40,7 +40,12 @@ class Gym(models.Model):
         max_digits=5, decimal_places=2, default=0,
         validators=[MinValueValidator(0), MaxValueValidator(40)],
     )  # percent; 0 means no tax lines on receipts
-    timings = models.CharField(max_length=255, blank=True)  # e.g. "Mon-Sat 6am-10pm"
+    timings = models.CharField(max_length=255, blank=True)
+    # Owner-editable rules and messages (saved now; the app starts using them in the next step).
+    wa_templates = models.JSONField(default=dict, blank=True)  # only edited templates are stored
+    expiring_days = models.PositiveSmallIntegerField(default=7)
+    grace_days = models.PositiveSmallIntegerField(default=0)
+    block_on_dues = models.BooleanField(default=False)      # e.g. "Mon-Sat 6am-10pm"
     logo = models.ImageField(upload_to=gym_logo_path, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)

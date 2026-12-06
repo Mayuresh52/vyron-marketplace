@@ -9,7 +9,10 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Exists, OuterRef
 from django.db.models import Count, Max, Sum
 from django.db.models.functions import TruncDay, TruncMonth, TruncWeek
-from rest_framework.exceptions import ValidationError
+import csv
+
+from django.http import HttpResponse
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from django.db.models import DecimalField, Value
@@ -405,7 +408,11 @@ class PlanDetailReportView(APIView):
             }
         )    
 class DuesReportView(APIView):
-    """Pending dues: plan price minus payments linked to that plan (void excluded)."""
+    """Pending dues: plan price minus payments linked to that plan (void excluded).
+
+    Optional: ?search= (name or phone), ?limit= (1-200, default 200), ?page=.
+    `count` and `total_due` always cover every member with dues.
+    """
 
     permission_classes = [HasGymAccess]
     read_roles = (Role.OWNER, Role.RECEPTIONIST)
@@ -413,6 +420,9 @@ class DuesReportView(APIView):
     def get(self, request):
         gym = request.gym
         today = gym_today(gym)
+        search = request.query_params.get("search", "").strip()[:50].lower()
+        limit = int_param(request, "limit", 200, 1, 200)
+        page = int_param(request, "page", 1, 1, 100000)
 
         paid = Coalesce(
             Sum("payments__amount", filter=Q(payments__is_void=False)),
@@ -453,35 +463,119 @@ class DuesReportView(APIView):
             row["plans"] += 1
 
         rows = sorted(by_member.values(), key=lambda r: r["due"], reverse=True)
+        matched = rows
+        if search:
+            matched = [
+                r for r in rows
+                if search in r["full_name"].lower() or search in r["phone"]
+            ]
+        start = (page - 1) * limit
+
         collected = Payment.objects.filter(
             gym=gym, is_void=False, paid_on=today
         ).aggregate(total=Sum("amount"))["total"]
+
+        month = {
+            r["method"]: r["total"]
+            for r in Payment.objects.filter(
+                gym=gym,
+                is_void=False,
+                paid_on__gte=today.replace(day=1),
+                paid_on__lte=today,
+            )
+            .values("method")
+            .annotate(total=Sum("amount"))
+        }
+        by_method = {
+            m: month.get(m, Decimal("0.00")) for m in ("upi", "cash", "bank_transfer")
+        }
 
         return Response(
             {
                 "as_of": today.isoformat(),
                 "total_due": sum((r["due"] for r in rows), Decimal("0.00")),
                 "count": len(rows),
+                "matched": len(matched),
                 "collected_today": collected or Decimal("0.00"),
-                "results": rows[:200],
+                "collected_month": sum(month.values(), Decimal("0.00")),
+                "month_by_method": by_method,
+                "results": matched[start : start + limit],
             }
         )
 
 
+def _csv_safe(value):
+    """Stop Excel from running text that starts like a formula."""
+    text = str(value or "")
+    return "'" + text if text[:1] in ("=", "+", "-", "@") else text
+
+
 class RecentPaymentsView(APIView):
-    """The latest payments with member names, for the Payments page."""
+    """Payments with member names. Filters: search, date_from, date_to,
+    voided=true|false, limit (default 30), page. ?export=csv is owner only."""
 
     permission_classes = [HasGymAccess]
     read_roles = (Role.OWNER, Role.RECEPTIONIST)
 
     def get(self, request):
-        payments = (
-            Payment.objects.filter(gym=request.gym)
-            .select_related("member", "subscription", "receipt")
-            .order_by("-paid_on", "-id")[:30]
+        qp = request.query_params
+        payments = Payment.objects.filter(gym=request.gym).select_related(
+            "member", "subscription", "receipt"
         )
+        date_from = date_param(request, "date_from")
+        date_to = date_param(request, "date_to")
+        if date_from and date_to and date_from > date_to:
+            raise ValidationError({"date_from": "Must not be after date_to."})
+        if date_from:
+            payments = payments.filter(paid_on__gte=date_from)
+        if date_to:
+            payments = payments.filter(paid_on__lte=date_to)
+        if qp.get("voided") == "true":
+            payments = payments.filter(is_void=True)
+        elif qp.get("voided") == "false":
+            payments = payments.filter(is_void=False)
+        search = qp.get("search", "").strip()[:50]
+        if search:
+            payments = payments.filter(
+                Q(member__full_name__icontains=search)
+                | Q(member__phone__icontains=search)
+                | Q(reference__icontains=search)
+            )
+        payments = payments.order_by("-paid_on", "-id")
+
+        if qp.get("export") == "csv":
+            if request.membership.role != Role.OWNER:
+                raise PermissionDenied("Only the gym owner can export payments.")
+            response = HttpResponse(content_type="text/csv; charset=utf-8")
+            response["Content-Disposition"] = 'attachment; filename="payments.csv"'
+            response.write("\ufeff")  # lets Excel read the rupee sign and names
+            writer = csv.writer(response)
+            writer.writerow(
+                ["Date", "Receipt", "Member", "Phone", "Amount", "Method",
+                 "Reference", "Plan", "Status"]
+            )
+            for p in payments.iterator():
+                writer.writerow(
+                    [
+                        p.paid_on.strftime("%d-%m-%Y"),
+                        p.receipt.code if hasattr(p, "receipt") else "",
+                        _csv_safe(p.member.full_name),
+                        _csv_safe(p.member.phone),
+                        p.amount,
+                        p.get_method_display(),
+                        _csv_safe(p.reference),
+                        _csv_safe(p.subscription.plan_name if p.subscription else ""),
+                        "Void" if p.is_void else "Paid",
+                    ]
+                )
+            return response
+
+        limit = int_param(request, "limit", 30, 1, 100)
+        page = int_param(request, "page", 1, 1, 100000)
+        start = (page - 1) * limit
         return Response(
             {
+                "count": payments.count(),
                 "results": [
                     {
                         "id": p.id,
@@ -494,13 +588,14 @@ class RecentPaymentsView(APIView):
                         "reference": p.reference,
                         "plan_name": p.subscription.plan_name if p.subscription else None,
                         "is_void": p.is_void,
+                        "void_reason": p.void_reason,
                         "receipt_number": p.receipt.code if hasattr(p, "receipt") else None,
                         "receipt_token": p.receipt.token if hasattr(p, "receipt") else None,
                     }
-                    for p in payments
-                ]
+                    for p in payments[start : start + limit]
+                ],
             }
-        )    
+        )
 class AlertsView(APIView):
     """What needs attention today. Worked out live; nothing is stored.
 

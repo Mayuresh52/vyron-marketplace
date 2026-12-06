@@ -1,27 +1,87 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  Activity,
+  CircleCheck,
+  CircleX,
+  Maximize2,
+  Trash2,
+  TriangleAlert,
+  Users,
+  X,
+} from "lucide-react";
 import { api, errorText } from "../api";
 import { useAuth } from "../AuthContext";
-import { formatDateTime } from "../format";
+import { formatDateTime, formatMoney } from "../format";
 
-const BANNER = {
-  ok: "bg-emerald-500/10 text-emerald-400",
-  warn: "bg-amber-500/10 text-amber-400",
-  blocked: "bg-red-500/10 text-red-400",
-  error: "bg-red-500/10 text-red-400",
+const CARD = {
+  ok: { box: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300", Icon: CircleCheck },
+  warn: { box: "border-amber-500/40 bg-amber-500/10 text-amber-300", Icon: TriangleAlert },
+  blocked: { box: "border-red-500/40 bg-red-500/10 text-red-300", Icon: CircleX },
+  error: { box: "border-red-500/40 bg-red-500/10 text-red-300", Icon: CircleX },
 };
 
 const days = (n) => `${n} day${n === 1 ? "" : "s"}`;
+const todayKey = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local
+const deniedKey = () => `gym-denied-${todayKey()}`;
+const FLOOR_MINUTES = 90;
+
+function readDenied() {
+  try {
+    return Number(localStorage.getItem(deniedKey()) || 0);
+  } catch {
+    return 0;
+  }
+}
+function bumpDenied() {
+  const next = readDenied() + 1;
+  try {
+    localStorage.setItem(deniedKey(), String(next));
+  } catch {
+    /* storage unavailable: the count just stays on screen */
+  }
+  return next;
+}
+
+function initials(name) {
+  return (name || "?").split(" ").filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("");
+}
+
+function ago(iso) {
+  if (!iso) return "earlier today";
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min${mins === 1 ? "" : "s"} ago`;
+  const h = Math.floor(mins / 60);
+  return `${h}h ${mins % 60}m ago`;
+}
+
+function Pill({ icon: Icon, label, value }) {
+  return (
+    <div className="flex items-center gap-2 rounded-full border border-slate-700 bg-slate-800/60 px-3 py-1.5 text-sm">
+      <Icon size={15} className="text-emerald-400" />
+      <span className="text-slate-400">{label}</span>
+      <span className="font-semibold text-slate-100">{value}</span>
+    </div>
+  );
+}
 
 export default function CheckIn() {
   const { session } = useAuth();
   const isOwner = session.role === "owner";
+  const inputRef = useRef(null);
+  const seen = useRef({}); // member id -> member, so recent rows can show plan and dues
 
+  const [kiosk, setKiosk] = useState(false);
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState([]);
-  const [outcome, setOutcome] = useState(null); // { kind, text, member }
+  const [outcome, setOutcome] = useState(null); // { kind, title, detail, member }
   const [busyId, setBusyId] = useState(null);
   const [recent, setRecent] = useState(null);
+  const [todayCount, setTodayCount] = useState(null);
+  const [denied, setDenied] = useState(readDenied);
+  const [confirmId, setConfirmId] = useState(null);
   const [reload, setReload] = useState(0);
   const [error, setError] = useState("");
 
@@ -40,7 +100,10 @@ export default function CheckIn() {
     const params = new URLSearchParams({ search: query, is_active: "true" });
     api(`/members/?${params}`)
       .then((result) => {
-        if (!cancelled) setMatches(result.results.slice(0, 8));
+        if (cancelled) return;
+        const list = result.results.slice(0, 8);
+        list.forEach((m) => (seen.current[m.id] = m));
+        setMatches(list);
       })
       .catch((err) => {
         if (!cancelled) setError(errorText(err));
@@ -59,32 +122,72 @@ export default function CheckIn() {
       .catch((err) => {
         if (!cancelled) setError(errorText(err));
       });
+    api(`/attendance/?date=${todayKey()}`)
+      .then((result) => {
+        if (!cancelled) setTodayCount(result.count);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [reload]);
 
+  // In kiosk mode the result card clears itself so the next person sees a clean screen.
+  useEffect(() => {
+    if (!kiosk || !outcome) return;
+    const timer = setTimeout(() => setOutcome(null), 6000);
+    return () => clearTimeout(timer);
+  }, [kiosk, outcome]);
+
+  useEffect(
+    () => () => {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    },
+    [],
+  );
+
+  function enterKiosk() {
+    setKiosk(true);
+    setOutcome(null);
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  }
+  function exitKiosk() {
+    setKiosk(false);
+    setOutcome(null);
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }
+
+  function lastCheckIn(memberId) {
+    return recent?.find((r) => r.member === memberId || r.member_id === memberId);
+  }
+
   async function checkIn(member, override = false) {
+    if (busyId) return;
     setError("");
     setBusyId(member.id);
+    seen.current[member.id] = member;
     try {
       const result = await api("/attendance/", {
         method: "POST",
         body: { member: member.id, override },
       });
       const plan = result.membership;
-      if (plan) {
-        const soon = plan.days_left <= 7 ? " Membership ends soon, so suggest a renewal." : "";
-        setOutcome({
-          kind: plan.days_left <= 7 ? "warn" : "ok",
-          member,
-          text: `${member.full_name} checked in · ${plan.plan_name}, ${days(plan.days_left)} left.${soon}`,
-        });
+      const due = kiosk ? 0 : Number(member.pending_due || 0);
+      if (!plan) {
+        setOutcome({ kind: "warn", member, title: "Allowed", detail: "No active plan · recorded" });
       } else {
+        const soon = plan.days_left <= 7;
+        const left =
+          plan.days_left === 0 ? "Expires today" : soon ? `Expires in ${days(plan.days_left)}` : `${days(plan.days_left)} left`;
+        const parts = [`${plan.plan_name} plan`];
+        if (due > 0) parts.push(`${formatMoney(due)} dues pending`);
+        parts.push(left);
+        const kind = due > 0 || soon ? "warn" : "ok";
         setOutcome({
-          kind: "warn",
+          kind,
           member,
-          text: `${member.full_name} was admitted without an active subscription (recorded).`,
+          title: kind === "ok" ? "Access Granted" : "Allowed",
+          detail: parts.join(" · "),
         });
       }
       setSearch("");
@@ -94,14 +197,47 @@ export default function CheckIn() {
     } catch (err) {
       const code = err.data?.code;
       if (code === "already_checked_in") {
-        setOutcome({ kind: "warn", member, text: `${member.full_name} has already checked in today.` });
+        const earlier = lastCheckIn(member.id);
+        setOutcome({
+          kind: "warn",
+          member,
+          title: "Already checked in",
+          detail: ago(earlier?.checked_in_at),
+        });
       } else if (code === "no_active_subscription") {
-        setOutcome({ kind: "blocked", member, text: `${member.full_name} has no active subscription.` });
+        const sub = member.current_subscription;
+        const why = sub && sub.days_left < 0 ? `Plan expired ${days(-sub.days_left)} ago` : "No active plan";
+        setOutcome({
+          kind: "blocked",
+          member,
+          title: "Access Denied",
+          detail: kiosk ? `${why} · Please see the front desk` : why,
+        });
+        setDenied(bumpDenied());
       } else {
-        setOutcome({ kind: "error", member, text: errorText(err) });
+        setOutcome({ kind: "error", member, title: "Something went wrong", detail: errorText(err) });
       }
     } finally {
       setBusyId(null);
+      inputRef.current?.focus();
+    }
+  }
+
+  // A USB scanner types the code and presses Enter: check in when exactly one member matches.
+  async function onEnter(e) {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const q = search.trim();
+    if (q.length < 2 || busyId) return;
+    try {
+      const params = new URLSearchParams({ search: q, is_active: "true" });
+      const result = await api(`/members/?${params}`);
+      if (result.results.length === 1) checkIn(result.results[0]);
+      else if (result.results.length === 0)
+        setOutcome({ kind: "error", member: null, title: "Not found", detail: "No active member matches." });
+      else setError("More than one member matches. Pick one from the list.");
+    } catch (err) {
+      setError(errorText(err));
     }
   }
 
@@ -113,8 +249,8 @@ export default function CheckIn() {
   }
 
   async function removeCheckIn(item) {
-    if (!window.confirm(`Remove the check-in for ${item.member_name}?`)) return;
     setError("");
+    setConfirmId(null);
     try {
       await api(`/attendance/${item.id}/`, { method: "DELETE" });
       setReload((n) => n + 1);
@@ -123,34 +259,94 @@ export default function CheckIn() {
     }
   }
 
-  return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <h1 className="text-2xl font-bold text-emerald-400">Check-in</h1>
+  function rowInfo(item) {
+    const m = seen.current[item.member ?? item.member_id];
+    return {
+      sub: item.current_subscription ?? m?.current_subscription ?? null,
+      due: Number(item.pending_due ?? m?.pending_due ?? 0),
+    };
+  }
 
-      {outcome && (
-        <div className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 ${BANNER[outcome.kind]}`}>
-          <p>{outcome.text}</p>
-          {outcome.kind === "blocked" && (
-            <button
-              onClick={admitAnyway}
-              className="rounded-lg border border-red-400 px-3 py-1 text-sm hover:bg-red-500/10"
-            >
-              Admit anyway
-            </button>
-          )}
+  const onFloor = recent
+    ? recent.filter((i) => Date.now() - new Date(i.checked_in_at).getTime() < FLOOR_MINUTES * 60000).length
+    : null;
+
+  const card = outcome ? CARD[outcome.kind] : null;
+
+  const content = (
+    <div className={`mx-auto space-y-6 ${kiosk ? "max-w-3xl" : "max-w-2xl"}`}>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-emerald-400">
+          {kiosk ? "Welcome! Check in here" : "Check-in"}
+        </h1>
+        {kiosk ? (
+          <button
+            onClick={exitKiosk}
+            className="flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 hover:bg-slate-800"
+          >
+            <X size={15} /> Exit kiosk
+          </button>
+        ) : (
+          <button
+            onClick={enterKiosk}
+            className="flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 hover:bg-slate-800"
+          >
+            <Maximize2 size={15} /> Open Kiosk Mode
+          </button>
+        )}
+      </div>
+
+      {!kiosk && (
+        <div className="flex flex-wrap gap-2">
+          <Pill icon={Users} label="Checked in today" value={todayCount ?? "–"} />
+          <Pill icon={Activity} label={`On floor (last ${FLOOR_MINUTES} min)`} value={onFloor ?? "–"} />
+          <Pill icon={CircleX} label="Denied today" value={denied} />
         </div>
       )}
+
       {error && <p className="text-sm text-red-400">{error}</p>}
 
       <div className="space-y-3">
         <input
+          ref={inputRef}
           type="search"
           autoFocus
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Type a name or phone number"
+          onKeyDown={onEnter}
+          placeholder={kiosk ? "Type your name or phone number" : "Type a name or phone number, or scan a pass"}
           className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-lg text-slate-100 placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
         />
+
+        {outcome && (
+          <div className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-5 ${card.box}`}>
+            <div className="flex items-center gap-4">
+              <card.Icon size={40} className="shrink-0" />
+              <div>
+                {outcome.member && <p className="text-sm opacity-80">{outcome.member.full_name}</p>}
+                <p className="text-2xl font-bold">{outcome.title}</p>
+                <p className="text-base">{outcome.detail}</p>
+              </div>
+            </div>
+            {outcome.kind === "blocked" && !kiosk && (
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  to={`/members/${outcome.member.id}?renew=1`}
+                  className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-emerald-400"
+                >
+                  Renew Now
+                </Link>
+                <button
+                  onClick={admitAnyway}
+                  className="rounded-lg border border-red-400 px-4 py-2 text-sm hover:bg-red-500/10"
+                >
+                  Admit anyway
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {query.length >= 2 && matches.length === 0 && (
           <p className="text-sm text-slate-400">No active member matches.</p>
         )}
@@ -160,9 +356,14 @@ export default function CheckIn() {
               key={member.id}
               className="flex items-center justify-between gap-3 rounded-2xl bg-slate-800/50 p-4"
             >
-              <div>
-                <p className="font-semibold">{member.full_name}</p>
-                <p className="text-sm text-slate-400">{member.phone}</p>
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-700 text-xs font-semibold text-slate-200">
+                  {initials(member.full_name)}
+                </span>
+                <div>
+                  <p className="font-semibold">{member.full_name}</p>
+                  <p className="text-sm text-slate-400">{member.phone}</p>
+                </div>
               </div>
               <button
                 onClick={() => checkIn(member)}
@@ -184,32 +385,78 @@ export default function CheckIn() {
           <p className="text-slate-400">No check-ins yet.</p>
         ) : (
           <ul className="divide-y divide-slate-800">
-            {recent.map((item) => (
-              <li key={item.id} className="flex items-center justify-between gap-3 py-3">
-                <div>
-                  <p className="font-medium">{item.member_name}</p>
-                  <p className="text-sm text-slate-400">{formatDateTime(item.checked_in_at)}</p>
-                </div>
-                <div className="flex items-center gap-3">
-                  {item.was_override && (
-                    <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-400">
-                      Override
+            {recent.map((item) => {
+              const { sub, due } = rowInfo(item);
+              const tag = !sub
+                ? null
+                : sub.days_left < 0
+                  ? { text: "Expired", cls: "bg-red-500/15 text-red-400" }
+                  : sub.days_left <= 7
+                    ? { text: `${sub.plan_name} · ${days(sub.days_left)} left`, cls: "bg-amber-500/15 text-amber-400" }
+                    : { text: sub.plan_name, cls: "bg-emerald-500/15 text-emerald-400" };
+              return (
+                <li key={item.id} className="flex items-center justify-between gap-3 py-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-700 text-xs font-semibold text-slate-200">
+                      {initials(item.member_name)}
                     </span>
-                  )}
-                  {isOwner && (
-                    <button
-                      onClick={() => removeCheckIn(item)}
-                      className="text-sm text-slate-400 hover:text-red-400"
-                    >
-                      Remove
-                    </button>
-                  )}
-                </div>
-              </li>
-            ))}
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{item.member_name}</p>
+                      <p className="text-sm text-slate-400">{formatDateTime(item.checked_in_at)}</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {tag && <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${tag.cls}`}>{tag.text}</span>}
+                    {!kiosk && due > 0 && (
+                      <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-xs font-semibold text-red-400">
+                        {formatMoney(due)} due
+                      </span>
+                    )}
+                    {item.was_override && (
+                      <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-400">
+                        Override
+                      </span>
+                    )}
+                    {isOwner && !kiosk &&
+                      (confirmId === item.id ? (
+                        <span className="flex items-center gap-1 text-xs">
+                          <span className="text-slate-400">Remove?</span>
+                          <button
+                            onClick={() => removeCheckIn(item)}
+                            className="rounded-md bg-red-500/15 px-2 py-1 font-semibold text-red-400 hover:bg-red-500/25"
+                          >
+                            Yes
+                          </button>
+                          <button
+                            onClick={() => setConfirmId(null)}
+                            className="rounded-md px-2 py-1 text-slate-400 hover:text-slate-200"
+                          >
+                            No
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => setConfirmId(item.id)}
+                          title="Remove this check-in"
+                          aria-label={`Remove check-in for ${item.member_name}`}
+                          className="rounded-lg p-2 text-slate-500 hover:bg-red-500/10 hover:text-red-400"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      ))}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>
     </div>
+  );
+
+  return kiosk ? (
+    <div className="fixed inset-0 z-[100] overflow-y-auto bg-[#0b1120] p-6">{content}</div>
+  ) : (
+    content
   );
 }

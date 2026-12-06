@@ -1,5 +1,5 @@
 from django.urls import path
-from gyms.profile import GymProfileView
+
 from .views import GymRegistrationView
 
 urlpatterns = [

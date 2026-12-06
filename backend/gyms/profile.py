@@ -14,6 +14,9 @@ Role = GymMembership.Role
 GST_PATTERN = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$")
 PHONE_PATTERN = re.compile(r"^[0-9+\-()\s]{7,20}$")
 
+WA_KEYS = {"dues", "expired", "expiring", "greeting"}
+WA_PLACEHOLDERS = {"member_name", "gym_name", "plan_name", "expiry_date", "amount_due"}
+
 
 class GymProfileSerializer(serializers.ModelSerializer):
     class Meta:
@@ -21,9 +24,15 @@ class GymProfileSerializer(serializers.ModelSerializer):
         # Only these can ever be changed. Everything else on Gym is off limits.
         fields = [
             "name", "address", "city", "state",
-            "contact_phone", "gst_number", "gst_rate", "timings", "code",
+            "contact_phone", "gst_number", "gst_rate", "timings",
+            "wa_templates", "expiring_days", "grace_days", "block_on_dues",
+            "code",
         ]
         read_only_fields = ["code"]
+        extra_kwargs = {
+            "expiring_days": {"min_value": 1, "max_value": 30},
+            "grace_days": {"min_value": 0, "max_value": 30},
+        }
 
     def validate_name(self, value):
         value = " ".join(value.split())
@@ -44,6 +53,26 @@ class GymProfileSerializer(serializers.ModelSerializer):
                 "A GST number has 15 characters, for example 27ABCDE1234F1Z5."
             )
         return value
+
+    def validate_wa_templates(self, value):
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("Templates must be an object.")
+        clean = {}
+        for key, text in value.items():
+            if key not in WA_KEYS:
+                raise serializers.ValidationError(f"Unknown template '{key}'.")
+            if not isinstance(text, str):
+                raise serializers.ValidationError("Each template must be text.")
+            text = text.strip()
+            if len(text) > 500:
+                raise serializers.ValidationError("A template can have at most 500 characters.")
+            unknown = set(re.findall(r"\{(\w+)\}", text)) - WA_PLACEHOLDERS
+            if unknown:
+                names = ", ".join("{" + u + "}" for u in sorted(unknown))
+                raise serializers.ValidationError(f"Unknown placeholder: {names}.")
+            if text:
+                clean[key] = text
+        return clean
 
 
 class GymProfileView(APIView):

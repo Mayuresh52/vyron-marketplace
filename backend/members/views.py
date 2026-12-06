@@ -1,5 +1,11 @@
 
+from datetime import timedelta
+
 from django.db import transaction
+from decimal import Decimal
+
+from django.db.models import DecimalField, Exists, F, Max, OuterRef, Q, Subquery, Sum, Value
+from django.db.models.functions import Coalesce
 from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
@@ -9,6 +15,9 @@ from rest_framework.response import Response
 
 from gyms.models import GymMembership
 from gyms.tenancy import TenantModelViewSet
+from gyms.timeutils import gym_today
+from memberships.models import MemberSubscription
+from payments.models import Payment
 from memberships.serializers import SubscriptionSerializer
 from payments.serializers import PaymentSerializer
 
@@ -54,6 +63,109 @@ class MemberViewSet(TenantModelViewSet):
         if is_active in ("true", "false"):
             queryset = queryset.filter(is_active=(is_active == "true"))
 
+        queryset = self.filter_by_status(queryset)
+        queryset = self.filter_by_dues(queryset)
+        queryset = self.apply_sort(queryset)
+
+        return queryset
+    def filter_by_status(self, queryset, wanted=None):
+        """?status=active|expiring|expired|no_plan, decided on the server so it covers every page."""
+        queryset = queryset.prefetch_related("subscriptions__payments")
+        if wanted is None:
+            wanted = self.request.query_params.get("status")
+        if wanted not in ("active", "expiring", "expired", "no_plan"):
+            return queryset
+        today = gym_today(self.request.gym)
+        live = MemberSubscription.objects.filter(member=OuterRef("pk"), is_cancelled=False)
+        queryset = queryset.annotate(
+            latest_end=Max("subscriptions__end_date", filter=Q(subscriptions__is_cancelled=False)),
+            has_active=Exists(live.filter(start_date__lte=today, end_date__gte=today)),
+        )
+        if wanted == "active":
+            return queryset.filter(has_active=True)
+        if wanted == "expiring":  # ends within 7 days, and no longer plan bought
+            return queryset.filter(
+                latest_end__gte=today, latest_end__lte=today + timedelta(days=7)
+            )
+        if wanted == "expired":
+            return queryset.filter(latest_end__lt=today)
+        return queryset.filter(latest_end__isnull=True)
+
+    def filter_by_dues(self, queryset, force=False):
+        """?has_dues=true: members with an unpaid balance. Ignored for trainers."""
+        if not force and self.request.query_params.get("has_dues") != "true":
+            return queryset
+        if self.request.membership.role == Role.TRAINER:
+            return queryset
+        paid = Coalesce(
+            Sum("payments__amount", filter=Q(payments__is_void=False)),
+            Value(Decimal("0.00")),
+            output_field=DecimalField(max_digits=12, decimal_places=2),
+        )
+        unpaid = (
+            MemberSubscription.objects.filter(member=OuterRef("pk"), is_cancelled=False)
+            .annotate(paid_amount=paid)
+            .filter(price__gt=F("paid_amount"))
+            .order_by()
+        )
+        return queryset.filter(Exists(unpaid))
+    @action(detail=False, methods=["get"], url_path="counts")
+    def counts(self, request):
+        """Numbers shown inside the filter pills on the Members page."""
+        active = self.get_queryset().filter(is_active=True)
+        data = {
+            "all": active.count(),
+            "active": self.filter_by_status(active, "active").count(),
+            "expiring": self.filter_by_status(active, "expiring").count(),
+            "expired": self.filter_by_status(active, "expired").count(),
+            "no_plan": self.filter_by_status(active, "no_plan").count(),
+            "deactivated": self.get_queryset().filter(is_active=False).count(),
+        }
+        if request.membership.role != Role.TRAINER:
+            data["dues"] = self.filter_by_dues(active, True).count()
+        return Response(data)
+
+    def apply_sort(self, queryset):
+        """?sort=expires|-expires|dues|-dues, decided on the server so it covers every page."""
+        wanted = self.request.query_params.get("sort", "")
+        if wanted in ("expires", "-expires"):
+            end = Max("subscriptions__end_date", filter=Q(subscriptions__is_cancelled=False))
+            queryset = queryset.annotate(sort_end=end)
+            order = (
+                F("sort_end").asc(nulls_last=True)
+                if wanted == "expires"
+                else F("sort_end").desc(nulls_last=True)
+            )
+            return queryset.order_by(order, "full_name")
+        if wanted in ("dues", "-dues") and self.request.membership.role != Role.TRAINER:
+            money = DecimalField(max_digits=12, decimal_places=2)
+            paid = Coalesce(
+                Subquery(
+                    Payment.objects.filter(subscription=OuterRef("pk"), is_void=False)
+                    .order_by()
+                    .values("subscription")
+                    .annotate(t=Sum("amount"))
+                    .values("t")
+                ),
+                Value(Decimal("0.00")),
+                output_field=money,
+            )
+            owed = (
+                MemberSubscription.objects.filter(member=OuterRef("pk"), is_cancelled=False)
+                .annotate(paid_amount=paid)
+                .annotate(due=F("price") - F("paid_amount"))
+                .filter(due__gt=0)
+                .order_by()
+                .values("member")
+                .annotate(total=Sum("due"))
+                .values("total")
+            )
+            queryset = queryset.annotate(
+                due_total=Coalesce(Subquery(owed), Value(Decimal("0.00")), output_field=money)
+            )
+            return queryset.order_by(
+                "-due_total" if wanted == "-dues" else "due_total", "full_name"
+            )
         return queryset
 
     def perform_create(self, serializer):

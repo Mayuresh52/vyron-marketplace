@@ -17,6 +17,7 @@ import { api, errorText } from "../api";
 import { useAuth } from "../AuthContext";
 import { formatDateTime, formatMoney } from "../format";
 import { whatsappLink } from "../whatsapp";
+import CameraScanner from "../components/CameraScanner";
 
 const CARD = {
   ok: { box: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300", Icon: CircleCheck },
@@ -494,7 +495,7 @@ export default function CheckIn() {
           placeholder={kiosk ? "Type your name or phone number" : "Type a name or phone number, or scan a pass"}
           className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-lg text-slate-100 placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
         />
-
+        {!kiosk && <CameraScanner onCode={(code) => checkIn(null, false, code)} />}
         {outcome && (
           <div className={`rounded-2xl border p-5 ${card.box}`}>
             <div className="flex flex-wrap items-center justify-between gap-4">

@@ -10,6 +10,7 @@ import { formatDate, formatMoney } from "../format";
 import { FileText, MessageCircle } from "lucide-react";
 import { receiptWhatsappLink } from "../receipt";
 import EmailReceiptButton from "../components/EmailReceiptButton";
+import MemberPassButton from "../components/MemberPassButton";
 
 const METHOD_LABEL = { cash: "Cash", upi: "UPI", bank_transfer: "Bank transfer" };
 
@@ -599,6 +600,7 @@ export default function MemberDetail() {
           {member.is_active ? "Active" : "Deactivated"}
         </span>
       </header>
+      {canDesk && <MemberPassButton member={member} />}      
       {notice && <p className="rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-400">{notice}</p>}
       {receiptInfo && (
         <ReceiptBar

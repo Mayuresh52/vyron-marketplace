@@ -31,6 +31,7 @@ const days = (n) => `${n} day${n === 1 ? "" : "s"}`;
 const todayKey = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local
 const deniedKey = () => `gym-denied-${todayKey()}`;
 const FLOOR_MINUTES = 90;
+const PASS = /^GM-/i; // member passes (QR / barcode) always start with GM-
 const PASS_FULL = /^(GM-)?[0-9a-f]{24}$/i; // a whole code, even if the scanner dropped the "GM-"
 
 // A short beep after a scan: high = welcome, low = denied. Sound is optional.

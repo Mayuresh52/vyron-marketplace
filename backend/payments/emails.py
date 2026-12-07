@@ -42,6 +42,15 @@ def build_receipt_email(receipt):
     if d["plan"]:
         plan = d["plan"]
         lines.append(("Plan", plan["name"]))
+        if plan["loyalty_discount"] > 0:
+            lines.append(("List price", f"₹{plan['list_price']:,.2f}"))
+            lines.append(
+                (
+                    f"CP coupon ({plan['loyalty_cp_spent']} CP used)",
+                    f"-₹{plan['loyalty_discount']:,.2f}",
+                )
+            )
+            lines.append(("Price after coupon", f"₹{plan['price']:,.2f}"))
         lines.append(
             (
                 "Valid",
@@ -123,4 +132,3 @@ def email_new_receipt(receipt_id):
         send_receipt_email(receipt)  # does nothing if the member has no email
     except Exception:
         logger.exception("Could not email receipt %s", receipt_id)
-

@@ -56,6 +56,7 @@ export default function Receipt() {
 
   const { gym, plan } = data;
   const contact = [gym.address, gym.contact_phone].filter(Boolean).join(" · ");
+  const hasCoupon = plan && Number(plan.loyalty_discount) > 0;
 
   return (
     <div className="min-h-screen bg-[#0b1120] px-4 py-8 print:bg-white print:p-0">
@@ -104,7 +105,19 @@ export default function Receipt() {
           )}
           <Line label="Payment method" value={data.method_label} />
           {data.reference && <Line label="Reference" value={data.reference} />}
-          {plan && <Line label="Plan price" value={formatMoney(plan.price)} />}
+          {hasCoupon && <Line label="List price" value={formatMoney(plan.list_price)} />}
+          {hasCoupon && (
+            <Line
+              label={`CP coupon (${plan.loyalty_cp_spent} CP used)`}
+              value={`-${formatMoney(plan.loyalty_discount)}`}
+            />
+          )}
+          {plan && (
+            <Line
+              label={hasCoupon ? "Price after coupon" : "Plan price"}
+              value={formatMoney(plan.price)}
+            />
+          )}
           {plan && <Line label="Balance due on this plan" value={formatMoney(plan.balance_due)} />}
           {data.tax && (
             <>

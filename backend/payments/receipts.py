@@ -70,12 +70,17 @@ def receipt_details(receipt):
         paid = Payment.objects.filter(
             subscription=sub, is_void=False, id__lte=payment.id
         ).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        net_price = Decimal(str(sub.price))  # already after any CP coupon
+        discount = Decimal(str(sub.loyalty_discount or 0))
         plan = {
             "name": sub.plan_name,
-            "price": sub.price,
+            "price": net_price,
+            "list_price": net_price + discount,
+            "loyalty_discount": discount,
+            "loyalty_cp_spent": sub.loyalty_cp_spent,
             "start_date": sub.start_date.isoformat(),
             "end_date": sub.end_date.isoformat(),
-            "balance_due": max(sub.price - paid, Decimal("0.00")),
+            "balance_due": max(net_price - paid, Decimal("0.00")),
         }
 
     return {

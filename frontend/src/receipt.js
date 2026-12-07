@@ -15,11 +15,18 @@ export function receiptWhatsappLink({
   paidOn,
   planName,
   token,
+  discount,
+  cpSpent,
 }) {
   const lines = [
     `Hi ${memberName}, thank you for your payment of ${formatMoney(amount)} at ${gymName}.`,
     `Receipt ${number} · ${formatDate(paidOn)}${planName ? ` · ${planName} plan` : ""}`,
   ];
+  if (Number(discount) > 0) {
+    lines.push(
+      `CP coupon applied${cpSpent ? ` (${cpSpent} CP used)` : ""}: -${formatMoney(discount)}`
+    );
+  }
   if (token && !isLocal()) {
     lines.push(`View or download your receipt: ${window.location.origin}/receipt/${token}`);
   }

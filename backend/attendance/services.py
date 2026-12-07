@@ -15,7 +15,7 @@ class CheckInRefused(APIException):
         super().__init__(detail={"code": code, "detail": message}, code=code)
 
 
-def check_in(*, gym, member, user, override=False):
+def check_in(*, gym, member, user, override=False, method=Attendance.Method.MANUAL):
     """Decide whether a member may enter, and record the visit if so."""
     if not member.is_active:
         raise CheckInRefused(
@@ -51,6 +51,7 @@ def check_in(*, gym, member, user, override=False):
                 member=member,
                 date=today,
                 was_override=subscription is None,  # an override was actually needed
+                method=method,
                 recorded_by=user,
             )
     except IntegrityError:

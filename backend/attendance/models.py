@@ -7,6 +7,11 @@ from gyms.tenancy import TenantOwnedModel
 class Attendance(TenantOwnedModel):
     """One gym visit. Created by check-in, removed only by the owner."""
 
+    class Method(models.TextChoices):
+        MANUAL = "manual", "Manual"
+        QR = "qr", "QR / barcode"
+        DEVICE = "device", "Biometric device"  # reserved for the future fingerprint step
+
     member = models.ForeignKey(
         "members.Member", on_delete=models.PROTECT, related_name="attendances"
     )
@@ -15,6 +20,10 @@ class Attendance(TenantOwnedModel):
     date = models.DateField()
     # True only when the member had no active subscription and staff overrode.
     was_override = models.BooleanField(default=False)
+    # How the visit was recorded. Existing rows become "manual", which is correct.
+    method = models.CharField(
+        max_length=10, choices=Method.choices, default=Method.MANUAL
+    )
     recorded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,

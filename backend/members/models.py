@@ -1,7 +1,14 @@
+import secrets
+
 from django.conf import settings
 from django.db import models
 
 from gyms.tenancy import TenantOwnedModel
+
+
+def generate_qr_token():
+    """24 random hex characters for a member's QR pass. Never guessable, never in lists."""
+    return secrets.token_hex(12)
 
 
 class Member(TenantOwnedModel):
@@ -22,6 +29,9 @@ class Member(TenantOwnedModel):
     # Members are deactivated, never deleted, so their history survives.
     is_active = models.BooleanField(default=True)
     cp_balance = models.IntegerField(default=0)  # cached total of the CP ledger
+       # Secret scan code for the QR / barcode pass. Random and unique; never sent in lists. / barcode pass. Step 1 of 3: nullable for now;
+    # the next steps give every existing member a token, then make it required and unique.
+    qr_token = models.CharField(max_length=32, unique=True, default=generate_qr_token, editable=False)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,

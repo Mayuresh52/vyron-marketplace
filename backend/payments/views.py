@@ -10,6 +10,7 @@ from gyms.models import GymMembership
 from gyms.pagination import StandardPagination
 from gyms.params import date_param
 from gyms.tenancy import TenantModelViewSet
+from loyalty.services import plan_bonus_credited
 
 from .emails import send_receipt_email
 from .models import Payment
@@ -59,7 +60,24 @@ class PaymentViewSet(TenantModelViewSet):
         return queryset
 
     def perform_create(self, serializer):
-        serializer.save(gym=self.request.gym, received_by=self.request.user)
+        subscription = serializer.validated_data.get("subscription")
+        bonus_before = plan_bonus_credited(subscription) if subscription else 0
+
+        payment = serializer.save(gym=self.request.gym, received_by=self.request.user)
+
+        # Payment.save() credits the plan bonus when the dues reach zero.
+        # If the credited amount went up, this payment is the one that did it.
+        bonus_after = plan_bonus_credited(subscription) if subscription else 0
+        payment.member.refresh_from_db(fields=["cp_balance"])
+        self.loyalty_info = {
+            "bonus_credited": bonus_after - bonus_before,
+            "cp_balance": payment.member.cp_balance,
+        }
+
+    def create(self, request, *args, **kwargs):
+        response = super().create(request, *args, **kwargs)
+        response.data["loyalty"] = self.loyalty_info
+        return response
 
     @action(detail=True, methods=["post"])
     def void(self, request, pk=None):
@@ -126,4 +144,4 @@ class PaymentViewSet(TenantModelViewSet):
                 status=status.HTTP_502_BAD_GATEWAY,
             )
         receipt.refresh_from_db()
-        return Response({"emailed_to": email, "emailed_at": receipt.emailed_at})    
+        return Response({"emailed_to": email, "emailed_at": receipt.emailed_at}) 

@@ -171,8 +171,8 @@ function RenewPanel({ member, plans, onDone }) {
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
           />
-<CouponPicker member={member} plan={plans.find((p) => String(p.id) === planId)} couponId={couponId} setCouponId={setCouponId} pay={pay} setPay={setPay} payEnabled={payEnabled} />
-<label className="flex items-center gap-2 text-sm text-slate-300">      
+         <CouponPicker member={member} plan={plans.find((p) => String(p.id) === planId)} couponId={couponId} setCouponId={setCouponId} pay={pay} setPay={setPay} payEnabled={payEnabled} />
+         <label className="flex items-center gap-2 text-sm text-slate-300">      
             <input
               type="checkbox"
               checked={payEnabled}
@@ -215,7 +215,7 @@ function PayPanel({ member, subscriptions, onDone, defaultSub = "", defaultAmoun
     try {
       const created = await api("/payments/", { method: "POST", body });
       const sub = subscriptions.find((s) => s.id === created.subscription);
-      onDone("Payment recorded.", { payment: created, planName: sub ? sub.plan_name : "" });
+      onDone(created.loyalty && created.loyalty.bonus_credited > 0 ? `Full payment cleared! +${created.loyalty.bonus_credited} CP credited to ${member.full_name}.` : "Payment recorded.", { payment: created, planName: sub ? sub.plan_name : "" });
     } catch (err) {
       setError(errorText(err));
       setBusy(false);

@@ -165,7 +165,7 @@ function RecordPaymentModal({ preset, onClose, onSaved }) {
     setBusy(true);
     setError("");
     try {
-      await api("/payments/", {
+      const created = await api("/payments/", {
         method: "POST",
         body: {
           member: member.id,
@@ -175,7 +175,12 @@ function RecordPaymentModal({ preset, onClose, onSaved }) {
           reference: pay.reference,
         },
       });
-      onSaved();
+      const bonus = created.loyalty ? created.loyalty.bonus_credited : 0;
+      onSaved(
+        bonus > 0
+          ? `Full payment cleared! +${bonus} CP credited to ${member.full_name}.`
+          : "Payment recorded.",
+      );
     } catch (err) {
       setError(errorText(err));
       setBusy(false);
@@ -315,6 +320,7 @@ export default function Payments() {
   const [modal, setModal] = useState(null); // null or { preset? }
   const [reload, setReload] = useState(0);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     setPage(1);
@@ -372,8 +378,9 @@ export default function Payments() {
     return `/api/reports/recent-payments/?${params}`;
   }
 
-  function saved() {
+  function saved(message) {
     setModal(null);
+    setNotice(message || "");
     setReload((n) => n + 1);
   }
 
@@ -409,6 +416,10 @@ export default function Payments() {
           <Plus size={16} /> Record payment
         </button>
       </div>
+
+      {notice && (
+        <p className="rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-400">{notice}</p>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card icon={Banknote} tone="rose" label="Pending dues" value={formatMoney(summary.total_due)} hint="Plan price minus payments received" />

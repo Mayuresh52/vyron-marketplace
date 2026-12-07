@@ -18,6 +18,7 @@ import { useAuth } from "../AuthContext";
 import { formatDateTime, formatMoney } from "../format";
 import { whatsappLink } from "../whatsapp";
 import CameraScanner from "../components/CameraScanner";
+import useScannerFocus from "../components/useScannerFocus";
 
 const CARD = {
   ok: { box: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300", Icon: CircleCheck },
@@ -30,7 +31,7 @@ const days = (n) => `${n} day${n === 1 ? "" : "s"}`;
 const todayKey = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local
 const deniedKey = () => `gym-denied-${todayKey()}`;
 const FLOOR_MINUTES = 90;
-const PASS = /^GM-/i; // member passes (QR / barcode) always start with GM-
+const PASS_FULL = /^(GM-)?[0-9a-f]{24}$/i; // a whole code, even if the scanner dropped the "GM-"
 
 // A short beep after a scan: high = welcome, low = denied. Sound is optional.
 function beep(good) {
@@ -198,6 +199,7 @@ export default function CheckIn() {
   const isOwner = session.role === "owner";
   const gymName = session.gym?.name || "our gym";
   const inputRef = useRef(null);
+    useScannerFocus(inputRef, true);
   const seen = useRef({}); // member id -> member, so recent rows can show plan and dues
 
   const [kiosk, setKiosk] = useState(false);
@@ -399,11 +401,11 @@ export default function CheckIn() {
   // A USB scanner types the code and presses Enter. A GM- pass is scanned; otherwise
   // check in when exactly one member matches the typed name or phone.
   async function onEnter(e) {
-    if (e.key !== "Enter") return;
+    if (e.key !== "Enter" && !(e.key === "Tab" && /^(GM-)?[0-9a-f]{24}$/i.test(e.currentTarget.value.trim()))) return;
     e.preventDefault();
     const q = search.trim();
     if (q.length < 2 || busyId) return;
-    if (PASS.test(q)) {
+    if (PASS.test(q) || PASS_FULL.test(q)) {
       checkIn(null, false, q);
       return;
     }

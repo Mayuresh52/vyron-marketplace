@@ -29,6 +29,22 @@ const days = (n) => `${n} day${n === 1 ? "" : "s"}`;
 const todayKey = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local
 const deniedKey = () => `gym-denied-${todayKey()}`;
 const FLOOR_MINUTES = 90;
+const PASS = /^GM-/i; // member passes (QR / barcode) always start with GM-
+
+// A short beep after a scan: high = welcome, low = denied. Sound is optional.
+function beep(good) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    osc.frequency.value = good ? 880 : 220;
+    osc.connect(ctx.destination);
+    osc.onended = () => ctx.close();
+    osc.start();
+    osc.stop(ctx.currentTime + (good ? 0.12 : 0.4));
+  } catch {
+    /* no sound available: the card is still shown */
+  }
+}
 
 function readDenied() {
   try {
@@ -203,7 +219,8 @@ export default function CheckIn() {
   }, [search]);
 
   useEffect(() => {
-    if (query.length < 2) {
+    // A pass code is not a name: never send it to the member search.
+    if (query.length < 2 || PASS.test(query)) {
       setMatches([]);
       return;
     }
@@ -272,16 +289,29 @@ export default function CheckIn() {
     return recent?.find((r) => r.member === memberId || r.member_id === memberId);
   }
 
-  async function checkIn(member, override = false) {
+  // Manual check-in: pass a member. Scanned pass: pass null and the token (the server finds the member).
+  async function checkIn(member, override = false, token = null) {
     if (busyId) return;
     setError("");
-    setBusyId(member.id);
-    seen.current[member.id] = member;
+    setBusyId(member ? member.id : "scan");
+    if (member) seen.current[member.id] = member;
+    if (token) {
+      // Clear the box now, so the next scan is never glued onto this one.
+      setSearch("");
+      setQuery("");
+      setMatches([]);
+    }
     try {
-      const result = await api("/attendance/", {
-        method: "POST",
-        body: { member: member.id, override },
-      });
+      const result = token
+        ? await api("/attendance/scan/", { method: "POST", body: { token } })
+        : await api("/attendance/", {
+            method: "POST",
+            body: { member: member.id, override },
+          });
+      if (token) {
+        member = result.member;
+        seen.current[member.id] = member;
+      }
       const plan = result.membership;
       const loyalty = result.loyalty || null;
       const due = kiosk ? 0 : Number(member.pending_due || 0);
@@ -309,12 +339,28 @@ export default function CheckIn() {
           detail: parts.join(" · "),
         });
       }
+      if (token) beep(true);
       setSearch("");
       setQuery("");
       setMatches([]);
       setReload((n) => n + 1);
     } catch (err) {
       const code = err.data?.code;
+      if (code === "unknown_pass") {
+        setOutcome({
+          kind: "error",
+          member: null,
+          title: "Pass not recognised",
+          detail: kiosk
+            ? "Please see the front desk"
+            : "This QR / barcode does not belong to a member of this gym.",
+        });
+        setDenied(bumpDenied());
+        beep(false);
+        return;
+      }
+      // A refused scan still tells us whose pass it was.
+      member = member || err.data?.member || null;
       if (code === "already_checked_in") {
         const earlier = lastCheckIn(member.id);
         setOutcome({
@@ -334,8 +380,14 @@ export default function CheckIn() {
           detail: kiosk ? `${why} · Please see the front desk` : why,
         });
         setDenied(bumpDenied());
+        if (token) beep(false);
       } else {
-        setOutcome({ kind: "error", member, title: "Something went wrong", detail: errorText(err) });
+        setOutcome({
+          kind: "error",
+          member,
+          title: "Something went wrong",
+          detail: err.data?.detail || errorText(err),
+        });
       }
     } finally {
       setBusyId(null);
@@ -343,12 +395,17 @@ export default function CheckIn() {
     }
   }
 
-  // A USB scanner types the code and presses Enter: check in when exactly one member matches.
+  // A USB scanner types the code and presses Enter. A GM- pass is scanned; otherwise
+  // check in when exactly one member matches the typed name or phone.
   async function onEnter(e) {
     if (e.key !== "Enter") return;
     e.preventDefault();
     const q = search.trim();
     if (q.length < 2 || busyId) return;
+    if (PASS.test(q)) {
+      checkIn(null, false, q);
+      return;
+    }
     try {
       const params = new URLSearchParams({ search: q, is_active: "true" });
       const result = await api(`/members/?${params}`);
@@ -470,7 +527,7 @@ export default function CheckIn() {
           </div>
         )}
 
-        {query.length >= 2 && matches.length === 0 && (
+        {query.length >= 2 && !PASS.test(query) && matches.length === 0 && (
           <p className="text-sm text-slate-400">No active member matches.</p>
         )}
         <ul className="space-y-2">

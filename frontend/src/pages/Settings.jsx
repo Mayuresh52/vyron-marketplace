@@ -22,7 +22,7 @@ const CODE_BY_NAME = Object.fromEntries(STATES.map(([c, n]) => [n.toLowerCase(),
 const GST_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/;
 const RATE_CHIPS = [["0", "0% (Exempt)"], ["5", "5%"], ["18", "18%"]];
 
-const TABS = ["General & Branding", "Billing & GST", "WhatsApp Templates", "Check-in Rules"];
+const TABS = ["General & Branding", "Billing & GST", "WhatsApp Templates", "Check-in Rules", "Roles & Access"];
 
 const DEFAULT_WA = {
   dues: "Hi {member_name}, a balance of {amount_due} is pending at {gym_name}. Please clear it at the front desk. Thank you!",
@@ -45,6 +45,191 @@ const SAMPLE = {
   amount_due: "₹1,000.00",
 };
 
+const ENFORCED = new Set([
+  "check_in", "add_members", "manage_plans", "view_payments",
+  "collect_payments", "void_payments", "view_revenue", "build_workouts",
+]);
+const ROLE_INFO = [
+  ["receptionist", "Receptionist", "Front desk"],
+  ["trainer", "Trainer", "Floor and workouts"],
+];
+
+function buildAccess(data) {
+  const catalog = data.permission_catalog;
+  const saved = data.role_permissions || {};
+  const out = {};
+  ["receptionist", "trainer"].forEach((role) => {
+    out[role] = {};
+    catalog.permissions.forEach((p) => {
+      const overrides = saved[role] || {};
+      out[role][p.key] =
+        p.key in overrides ? Boolean(overrides[p.key]) : catalog.defaults[role].includes(p.key);
+    });
+  });
+  return out;
+}
+
+function Toggle({ on, disabled, onClick, label }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+        on ? "bg-emerald-500" : "bg-slate-700"
+      } ${disabled ? "cursor-not-allowed opacity-40" : ""}`}
+    >
+      <span
+        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${
+          on ? "left-[22px]" : "left-0.5"
+        }`}
+      />
+    </button>
+  );
+}
+
+function AccessPanel({ form, setForm }) {
+  const [pending, setPending] = useState(null);
+  const catalog = form.catalog;
+  const groups = [...new Set(catalog.permissions.map((p) => p.group))];
+
+  function setSwitch(role, key, value) {
+    setForm((f) => ({
+      ...f,
+      access: { ...f.access, [role]: { ...f.access[role], [key]: value } },
+    }));
+  }
+
+  function flip(role, perm) {
+    const next = !form.access[role][perm.key];
+    if (next && perm.risky) setPending({ role, key: perm.key });
+    else setSwitch(role, perm.key, next);
+  }
+
+  function resetRole(role) {
+    setPending(null);
+    setForm((f) => ({
+      ...f,
+      access: {
+        ...f.access,
+        [role]: Object.fromEntries(
+          catalog.permissions.map((p) => [p.key, catalog.defaults[role].includes(p.key)])
+        ),
+      },
+    }));
+  }
+
+  const differs = (role) =>
+    catalog.permissions.some((p) => form.access[role][p.key] !== catalog.defaults[role].includes(p.key));
+
+  return (
+    <div className="space-y-5">
+      <p className="text-sm text-slate-400">
+        Choose what each role can do. The Owner always has full access. Press Save settings to apply.
+        The server enforces your choices straight away; staff who are already logged in may need to
+        refresh the page to see their new menu.
+      </p>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="rounded-xl border border-slate-700 bg-slate-900/40 p-4">
+          <div className="flex items-baseline gap-2">
+            <b className="text-slate-100">Owner</b>
+            <span className="text-xs text-slate-500">Full access</span>
+          </div>
+          <p className="mt-2 text-sm text-slate-300">
+            Everything, always. This cannot be changed, so you can never lock yourself out.
+          </p>
+          <ul className="mt-3 space-y-1 text-sm text-slate-400">
+            <li>Settings, billing details and this screen</li>
+            <li>Staff, import and export</li>
+            <li>Rewards and notifications</li>
+          </ul>
+        </div>
+
+        {ROLE_INFO.map(([role, title, sub]) => (
+          <div key={role} className="rounded-xl border border-slate-700 bg-slate-900/40 p-4">
+            <div className="flex items-baseline justify-between gap-2">
+              <div className="flex items-baseline gap-2">
+                <b className="text-slate-100">{title}</b>
+                <span className="text-xs text-slate-500">{sub}</span>
+              </div>
+              {differs(role) && (
+                <button
+                  type="button"
+                  onClick={() => resetRole(role)}
+                  className="text-xs text-slate-400 hover:text-emerald-400"
+                >
+                  Reset to default
+                </button>
+              )}
+            </div>
+
+            {groups.map((group) => (
+              <div key={group} className="mt-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{group}</p>
+                {catalog.permissions
+                  .filter((p) => p.group === group)
+                  .map((perm) => {
+                    const on = form.access[role][perm.key];
+                    const enforced = ENFORCED.has(perm.key);
+                    const asking = pending && pending.role === role && pending.key === perm.key;
+                    return (
+                      <div key={perm.key} className="py-2">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-sm text-slate-200">{perm.label}</p>
+                            {perm.risky && <p className="text-xs text-amber-400">Sensitive</p>}
+                            {!enforced && (
+                              <p className="text-xs text-slate-500">Not active yet. Coming in the next update.</p>
+                            )}
+                          </div>
+                          <Toggle
+                            on={on}
+                            disabled={!enforced}
+                            label={`${title}: ${perm.label}`}
+                            onClick={() => flip(role, perm)}
+                          />
+                        </div>
+                        {asking && (
+                          <div className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                            This is a sensitive permission. Allow {title.toLowerCase()}s to: {perm.label.toLowerCase()}?
+                            <div className="mt-2 flex gap-3">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSwitch(role, perm.key, true);
+                                  setPending(null);
+                                }}
+                                className="rounded-md bg-amber-500 px-2.5 py-1 font-semibold text-slate-900"
+                              >
+                                Yes, allow
+                              </button>
+                              <button type="button" onClick={() => setPending(null)} className="text-slate-300">
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
+            ))}
+
+            {role === "trainer" && (
+              <p className="mt-3 rounded-lg bg-slate-900/60 p-2 text-xs text-slate-400">
+                Trainers always see only the members assigned to them. This cannot be changed.
+              </p>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function toForm(data) {
   return {
     name: data.name || "",
@@ -59,6 +244,8 @@ function toForm(data) {
     expiring_days: String(data.expiring_days ?? 7),
     grace_days: String(data.grace_days ?? 0),
     block_on_dues: Boolean(data.block_on_dues),
+    access: buildAccess(data),
+    catalog: data.permission_catalog,
   };
 }
 
@@ -220,6 +407,7 @@ export default function Settings() {
           expiring_days: Number(form.expiring_days) || 7,
           grace_days: Number(form.grace_days) || 0,
           block_on_dues: form.block_on_dues,
+          role_permissions: form.access,
         },
       });
       setGymName(data.name);
@@ -474,6 +662,8 @@ export default function Settings() {
                   ))}
                 </>
               )}
+
+              {tab === 4 && form.catalog && <AccessPanel form={form} setForm={setForm} />}
 
               {tab === 3 && (
                 <>

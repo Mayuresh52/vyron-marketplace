@@ -36,7 +36,7 @@ class RevenueReportView(APIView):
     """Money received, excluding voided payments. Owner only."""
 
     permission_classes = [HasGymAccess]
-    read_roles = (Role.OWNER,)
+    read_perm = "view_revenue"
 
     def get(self, request):
         today = gym_today(request.gym)
@@ -330,6 +330,9 @@ class MemberListView(APIView):
             visited = Attendance.objects.filter(gym=gym, date=today).values("member_id")
             members = members.filter(id__in=visited)
 
+        if group == "expired" and "ended_days_ago" in request.query_params:
+            ago = int_param(request, "ended_days_ago", 1, 1, 365)
+            members = members.filter(latest_end=today - timedelta(days=ago))
         members = list(members.order_by("full_name")[:200])
         ids = [m.id for m in members]
 

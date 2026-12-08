@@ -310,10 +310,11 @@ export default function Statistics() {
       api(`/reports/revenue/?${q}&group=${range.group}`),
       api(`/reports/revenue/?date_from=${prev.from}&date_to=${prev.to}`),
       api(`/reports/attendance/?${q}`),
+      api(`/reports/statistics/?${q}&group=${range.group}`),
     ])
-      .then(([revenue, prevRevenue, attendance]) => {
+      .then(([revenue, prevRevenue, attendance, stats]) => {
         if (!cancelled) {
-          setRanged({ revenue, prevRevenue, attendance });
+          setRanged({ revenue, prevRevenue, attendance, stats });
           setBusy(false);
         }
       })
@@ -391,7 +392,14 @@ export default function Statistics() {
     );
   }
 
-  const { revenue, prevRevenue, attendance } = ranged;
+  const { revenue, prevRevenue, attendance, stats } = ranged;
+  const pct = (v) => (v === null || v === undefined ? "—" : `${v}%`);
+  const signed = (v) => (v === null || v === undefined ? "—" : `${v > 0 ? "+" : ""}${v}%`);
+  const hourName = (h) => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
+  const peak = stats.peak_hours.reduce((a, b) => (b.count > a.count ? b : a), { hour: 0, count: 0 });
+  const churnPct = stats.renewal.ended
+    ? ((stats.renewal.churned * 100) / stats.renewal.ended).toFixed(1)
+    : null;
   const { dues, members } = fixed;
   const days = daysBetween(range.from, range.to);
   const revenueTotal = Number(revenue.total);
@@ -412,6 +420,23 @@ export default function Statistics() {
       {header}
 
 <MembershipBreakdown members={members} />
+
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-100">Growth and retention</h2>
+          <p className="text-xs text-slate-400">{range.long}. Churn means ended plans that were not renewed.</p>
+        </div>
+        <div className={`grid grid-cols-2 gap-4 lg:grid-cols-4 transition-opacity duration-200 ${busy ? "opacity-60" : ""}`}>
+          <Kpi label="Renewal rate" value={pct(stats.renewal.rate)} sub={`${stats.renewal.renewed} of ${stats.renewal.ended} ended plans renewed`} />
+          <Kpi label="Churn rate" value={pct(churnPct)} sub={`${stats.renewal.churned} ended plans not renewed`} />
+          <Kpi label="Member retention" value={pct(stats.retention.rate)} sub={`${stats.retention.retained} of ${stats.retention.members_at_start} members kept a running plan`} />
+          <Kpi label="Revenue growth" value={signed(stats.revenue_growth.percent)} sub={`${formatMoney(stats.revenue_growth.previous_total)} in the previous period`} />
+          <Kpi label="Avg revenue / member" value={formatCompactMoney(stats.revenue.avg_per_paying_member)} valueTitle={formatMoney(stats.revenue.avg_per_paying_member)} sub={`${stats.revenue.paying_members} paying members`} />
+          <Kpi label="Collection rate" value={pct(stats.collection.rate)} sub={`${formatMoney(stats.collection.collected)} of ${formatMoney(stats.collection.billed)} on new plans`} />
+          <Kpi label="Membership growth" value={`${stats.membership_growth.net > 0 ? "+" : ""}${stats.membership_growth.net}`} sub={`${stats.membership_growth.new_members} joined, ${stats.membership_growth.lost_members} lost`} />
+          <Kpi label="Peak hour" value={peak.count ? hourName(peak.hour) : "—"} sub={peak.count ? `${peak.count} check-ins in the busiest hour` : "No check-ins in this period"} />
+        </div>
+      </section>
 
       <div className={`grid grid-cols-2 gap-4 lg:grid-cols-4 transition-opacity duration-200 ${busy ? "opacity-60" : ""}`}>
         <Kpi

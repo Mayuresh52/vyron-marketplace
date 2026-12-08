@@ -37,9 +37,9 @@ def describe_changes(old, plan):
 class MembershipPlanViewSet(TenantModelViewSet):
     queryset = MembershipPlan.objects.all()
     serializer_class = MembershipPlanSerializer
-    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+    read_perm = ("manage_plans", "add_members", "collect_payments")
     # Receptionists may add and edit plans; the owner is notified (see below).
-    write_roles = (Role.OWNER, Role.RECEPTIONIST)
+    write_perm = "manage_plans"
     # Plans are deactivated (is_active), never deleted: sold subscriptions point to them.
     http_method_names = ["get", "post", "patch", "head", "options"]
 
@@ -79,8 +79,9 @@ class SubscriptionViewSet(TenantModelViewSet):
     queryset = MemberSubscription.objects.select_related("member", "plan")
     serializer_class = SubscriptionSerializer
     pagination_class = StandardPagination
-    read_roles = (Role.OWNER, Role.RECEPTIONIST)
-    write_roles = (Role.OWNER, Role.RECEPTIONIST)
+    read_perm = ("add_members", "manage_plans", "view_payments", "collect_payments")
+    write_perm = "add_members"
+    perm_by_action = {"cancel": "void_payments"}
     # Created and cancelled, never edited or deleted.
     http_method_names = ["get", "post", "head", "options"]
 
@@ -111,8 +112,6 @@ class SubscriptionViewSet(TenantModelViewSet):
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
-        if request.membership.role != Role.OWNER:
-            raise PermissionDenied("Only the gym owner can cancel a subscription.")
         subscription = self.get_object()  # other gyms' records are 404 here
         if subscription.is_cancelled:
             return Response(

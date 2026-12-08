@@ -91,6 +91,7 @@ function reminderMessage(member, gymName) {
 }
 
 function RowMenu({ member, canWrite, onToggle }) {
+  const { can } = useAuth();
   const [open, setOpen] = useState(false);
   const box = useRef(null);
 
@@ -123,13 +124,13 @@ function RowMenu({ member, canWrite, onToggle }) {
       {open && (
         <div className="absolute right-0 z-20 mt-1 w-48 overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-xl">
           <Link to={`/members/${member.id}`} className={item}>View profile</Link>
-          {canWrite && member.is_active && (
+          {canWrite && can("add_members") && member.is_active && (
             <Link to={`/members/${member.id}?renew=1`} className={item}>Renew plan</Link>
           )}
-          {canWrite && (
+          {canWrite && can("collect_payments") && (
             <Link to={`/members/${member.id}?pay=1`} className={item}>Record payment</Link>
           )}
-          {canWrite && (
+          {canWrite && can("add_members") && (
             <button
               type="button"
               onClick={() => {

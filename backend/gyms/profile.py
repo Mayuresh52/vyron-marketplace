@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import Gym, GymMembership
+from .access import catalog_payload, clean_role_permissions
 from .tenancy import HasGymAccess
 
 Role = GymMembership.Role
@@ -26,6 +27,7 @@ class GymProfileSerializer(serializers.ModelSerializer):
             "name", "address", "city", "state",
             "contact_phone", "gst_number", "gst_rate", "timings",
             "wa_templates", "expiring_days", "grace_days", "block_on_dues",
+            "role_permissions",
             "code",
         ]
         read_only_fields = ["code"]
@@ -74,6 +76,12 @@ class GymProfileSerializer(serializers.ModelSerializer):
                 clean[key] = text
         return clean
 
+    def validate_role_permissions(self, value):
+        try:
+            return clean_role_permissions(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc))
+
 
 class GymProfileView(APIView):
     """The owner reads and edits the details of their own gym."""
@@ -83,10 +91,14 @@ class GymProfileView(APIView):
     write_roles = (Role.OWNER,)
 
     def get(self, request):
-        return Response(GymProfileSerializer(request.gym).data)
+        data = dict(GymProfileSerializer(request.gym).data)
+        data["permission_catalog"] = catalog_payload()
+        return Response(data)
 
     def patch(self, request):
         serializer = GymProfileSerializer(request.gym, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
-        return Response(serializer.data)
+        data = dict(serializer.data)
+        data["permission_catalog"] = catalog_payload()
+        return Response(data)

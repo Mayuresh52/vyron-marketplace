@@ -19,7 +19,8 @@ class WorkoutPlanViewSet(TenantModelViewSet):
     queryset = WorkoutPlan.objects.prefetch_related("items")
     serializer_class = WorkoutPlanSerializer
     read_roles = (Role.OWNER, Role.RECEPTIONIST, Role.TRAINER)
-    write_roles = (Role.OWNER, Role.TRAINER)
+    write_roles = None
+    write_perm = "build_workouts"
     http_method_names = ["get", "post", "patch", "head", "options"]
 
     def get_queryset(self):
@@ -62,7 +63,8 @@ class MemberWorkoutPlanViewSet(TenantModelViewSet):
     queryset = MemberWorkoutPlan.objects.select_related("member")
     serializer_class = MemberWorkoutPlanSerializer
     read_roles = (Role.OWNER, Role.RECEPTIONIST, Role.TRAINER)
-    write_roles = (Role.OWNER, Role.TRAINER)
+    write_roles = None
+    write_perm = "build_workouts"
     http_method_names = ["get", "post", "head", "options"]
 
     def get_queryset(self):

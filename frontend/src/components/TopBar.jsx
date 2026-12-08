@@ -235,7 +235,7 @@ export default function TopBar() {
   const showBell = role === "owner" || role === "receptionist";
 
   return (
-    <div className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-slate-800 bg-[#0b1120]/90 px-4 py-3 backdrop-blur md:px-8">
+    <div className="sticky top-0 z-20 flex items-center justify-between gap-3 h-14 border-b border-white/[0.06] bg-[#0b1120]/90 px-4 backdrop-blur md:px-6">
       <span className="flex items-center gap-2 font-bold text-emerald-400 md:hidden">
         <Dumbbell size={20} />
         {gym ? gym.name : ""}

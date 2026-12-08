@@ -26,15 +26,15 @@ import TopBar from "./TopBar";
 
 const NAV = [
   { to: "/", label: "Home", icon: LayoutDashboard, end: true, roles: ["owner", "receptionist", "trainer"] },
-  { to: "/checkin", label: "Check-in", icon: ScanLine, roles: ["owner", "receptionist"] },
+  { to: "/checkin", label: "Check-in", icon: ScanLine, perms: ["check_in"] },
   { to: "/members", label: "Members", icon: Users, roles: ["owner", "receptionist", "trainer"] },
-  { to: "/plans", label: "Plans", icon: CreditCard, roles: ["owner", "receptionist"] },
-  { to: "/payments", label: "Payments", icon: Wallet, roles: ["owner", "receptionist"] },
+  { to: "/plans", label: "Plans", icon: CreditCard, perms: ["manage_plans", "add_members", "collect_payments"] },
+  { to: "/payments", label: "Payments", icon: Wallet, perms: ["view_payments"] },
   { to: "/rewards", label: "Rewards", icon: Gift, roles: ["owner"] },  
   { to: "/workouts", label: "Workouts", icon: Dumbbell, roles: ["owner", "receptionist", "trainer"] },
   { to: "/import", label: "Import", icon: Upload, roles: ["owner"] },
   { to: "/staff", label: "Staff", icon: UserCog, roles: ["owner"] },
-{ to: "/statistics", label: "Statistics", icon: TrendingUp, roles: ["owner"] },
+{ to: "/statistics", label: "Statistics", icon: TrendingUp, perms: ["view_revenue"] },
   { to: "/settings", label: "Settings", icon: Settings, roles: ["owner"] },
 ];
 
@@ -42,7 +42,7 @@ const NAV = [
 const TOP_LEVEL_PATHS = new Set(NAV.map((item) => item.to));
 
 const sideLink = ({ isActive }) =>
-  `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors duration-150 ${
+  `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 ${
     isActive
       ? "bg-emerald-500/15 text-emerald-400"
       : "text-slate-400 hover:bg-slate-800 hover:text-slate-100"
@@ -209,7 +209,7 @@ function GymLogo({ gym, canEdit }) {
 }
 
 export default function Layout() {
-  const { session, logout } = useAuth();
+  const { session, logout, can } = useAuth();
   const { gym, role } = session;
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -218,7 +218,9 @@ export default function Layout() {
       return false;
     }
   });
-  const items = NAV.filter((item) => item.roles.includes(role)).map((item) =>
+  const items = NAV.filter((item) =>
+    item.perms ? can(...item.perms) : item.roles.includes(role)
+  ).map((item) =>
     role === "trainer" && item.to === "/members"
       ? { ...item, label: "My members" }
       : item
@@ -243,7 +245,7 @@ export default function Layout() {
         }`}
       >
         <aside
-          className={`flex h-full flex-col justify-between overflow-y-auto border-r border-slate-800 bg-slate-950/60 ${
+          className={`flex h-full flex-col justify-between overflow-y-auto border-r border-white/[0.06] bg-slate-950/60 ${
             collapsed ? "p-3" : "p-4"
           }`}
         >
@@ -261,7 +263,7 @@ export default function Layout() {
               )}
             </div>
 
-            <nav className="mt-8 space-y-1">
+            <nav className="mt-6 space-y-0.5">
               {items.map((item) => (
                 <NavLink
                   key={item.to}
@@ -285,7 +287,7 @@ export default function Layout() {
               onClick={logout}
               title="Log out"
               aria-label="Log out"
-              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-400 transition-colors duration-150 hover:bg-slate-800 hover:text-red-400 ${
+              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-400 transition-colors duration-150 hover:bg-slate-800 hover:text-red-400 ${
                 collapsed ? "justify-center" : ""
               }`}
             >
@@ -309,7 +311,7 @@ export default function Layout() {
       <div className="min-w-0 flex-1 pb-20 md:pb-0">
         <TopBar />
 
-        <main className="mx-auto max-w-6xl p-4 md:p-8">
+        <main className="mx-auto max-w-6xl p-4 md:p-6">
           <BackButton />
           <Outlet />
         </main>

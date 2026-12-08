@@ -23,8 +23,8 @@ class AttendanceViewSet(TenantModelViewSet):
     queryset = Attendance.objects.select_related("member")
     serializer_class = AttendanceSerializer
     pagination_class = StandardPagination
-    read_roles = (Role.OWNER, Role.RECEPTIONIST)
-    write_roles = (Role.OWNER, Role.RECEPTIONIST)
+    read_perm = "check_in"
+    write_perm = "check_in"
     # Check in (POST) and, for the owner only, remove a mistaken one (DELETE).
     http_method_names = ["get", "post", "delete", "head", "options"]
 

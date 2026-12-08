@@ -2,6 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertCircle,
+  ArrowRight,
+  Clock,
+  IndianRupee,
+  QrCode,
   UserX,
   CheckCircle2,
   ChevronRight,
@@ -171,25 +175,51 @@ function Stat({ icon: Icon, tone, label, value, valueTitle, hint, to }) {
   );
 }
 
+const GLANCE_TONE = {
+  emerald: { text: "text-emerald-400", label: "text-emerald-300/80" },
+  sky: { text: "text-sky-400", label: "text-sky-300/80" },
+  amber: { text: "text-amber-400", label: "text-amber-300/80" },
+  rose: { text: "text-rose-400", label: "text-rose-300/80" },
+};
+
 function TodayStrip({ items }) {
   return (
-    <section className="bg-slate-800/50 p-5">
+    <section
+      className="bg-slate-800/50 p-5"
+      style={{ backgroundImage: "radial-gradient(ellipse at top left, rgba(16,185,129,0.10), transparent 55%)" }}
+    >
       <h2 className="text-sm font-semibold text-slate-100">Today at a glance</h2>
-      <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 xl:grid-cols-5">
+      <dl
+        className="mt-3 grid grid-cols-2 gap-y-4 md:divide-x md:divide-white/[0.08] md:[grid-template-columns:repeat(var(--n),minmax(0,1fr))]"
+        style={{ "--n": items.length }}
+      >
         {items.map((it) => {
+          const t = GLANCE_TONE[it.tone] || GLANCE_TONE.emerald;
+          const Icon = it.icon;
           const inner = (
             <>
-              <dt className="truncate text-[11px] font-semibold uppercase tracking-wider text-emerald-300/80">{it.label}</dt>
-              <dd className="mt-1 text-lg font-semibold tabular-nums text-slate-100">{it.value}</dd>
+              <dt className={`flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider ${t.label}`}>
+                {Icon && <Icon size={14} className="shrink-0" />}
+                <span className="truncate">{it.label}</span>
+                {it.action && (
+                  <ArrowRight size={12} className="ml-auto shrink-0 opacity-60 transition-opacity duration-150 group-hover:opacity-100" />
+                )}
+              </dt>
+              <dd className={`mt-1 text-lg font-semibold tabular-nums ${t.text}`}>{it.value}</dd>
               {it.sub && <dd className="truncate text-xs text-slate-400">{it.sub}</dd>}
             </>
           );
+          const cell = "min-w-0 md:px-5 md:first:pl-0 md:last:pr-0";
           return it.to ? (
-            <Link key={it.label} to={it.to} className="block min-w-0 transition-colors duration-150 hover:text-emerald-400">
+            <Link
+              key={it.label}
+              to={it.to}
+              className={`group block rounded-lg transition-colors duration-150 hover:bg-white/[0.04] ${cell}`}
+            >
               {inner}
             </Link>
           ) : (
-            <div key={it.label} className="min-w-0">{inner}</div>
+            <div key={it.label} className={cell}>{inner}</div>
           );
         })}
       </dl>
@@ -533,8 +563,10 @@ function Skeletons() {
   );
 }
 
-function DeskOverview({ role, gymName }) {
-  const isOwner = role === "owner";
+function DeskOverview({ gymName }) {
+  const { can } = useAuth();
+  // Here "isOwner" means: may see revenue (the owner, or a role given that switch).
+  const isOwner = can("view_revenue");
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
 
@@ -569,10 +601,10 @@ function DeskOverview({ role, gymName }) {
   const checkinsYesterday = attendance.per_day.find((r) => r.date === yesterdayKey)?.count || 0;
 
   const todayItems = [
-    ...(isOwner ? [{ label: "Collected today", value: formatMoney(dues.collected_today) }] : []),
-    { label: "Check-ins", value: attendance.today_count, sub: `${checkinsYesterday} yesterday`, to: "/lists/checkins" },
-    { label: "Plans ending today", value: endsToday, to: "/lists/expiring?min_days=0&max_days=0" },
-    { label: "Expired yesterday", value: expiredYesterday },
+    ...(isOwner ? [{ label: "Collected today", value: formatMoney(dues.collected_today), sub: "Voids excluded", tone: "emerald", icon: IndianRupee }] : []),
+    { label: "Check-ins", value: attendance.today_count, sub: `${checkinsYesterday} yesterday`, to: "/lists/checkins", tone: "sky", icon: QrCode },
+    { label: "Plans ending today", value: endsToday, to: "/lists/expiring?min_days=0&max_days=0", sub: "Ending before midnight", tone: "amber", icon: Clock, action: true },
+    { label: "Expired yesterday", value: expiredYesterday, to: "/lists/expired?ended_days_ago=1", sub: "Follow up today", tone: "rose", icon: AlertCircle, action: true },
 
   ];
 
@@ -643,6 +675,33 @@ function DeskOverview({ role, gymName }) {
             <h2 className="text-sm text-slate-400">Revenue this month</h2>
             <p className="mt-1 text-2xl font-bold tabular-nums text-slate-100">{formatMoney(month.total)}</p>
             <p className="text-xs text-slate-500">{month.count} payments, voids excluded</p>
+            {(() => {
+              const parts = month.by_method.map((m) => ({ method: m.method, value: Number(m.total) }));
+              const sum = parts.reduce((a, p) => a + p.value, 0);
+              if (!sum) return null;
+              const color = { cash: "bg-emerald-500", upi: "bg-sky-500", bank_transfer: "bg-violet-500" };
+              const name = (m) => (m === "upi" ? "UPI" : m.replace("_", " "));
+              const shown = parts.filter((p) => p.value > 0);
+              return (
+                <div className="mt-4">
+                  <div className="flex h-2 gap-0.5 overflow-hidden rounded-full" role="img" aria-label="Revenue by payment method">
+                    {shown.map((p) => (
+                      <div
+                        key={p.method}
+                        className={`${color[p.method] || "bg-slate-500"} h-full`}
+                        style={{ width: `${(p.value / sum) * 100}%` }}
+                        title={`${name(p.method)}: ${((p.value / sum) * 100).toFixed(1)}%`}
+                      />
+                    ))}
+                  </div>
+                  <p className="mt-2 flex flex-wrap gap-x-3 text-xs capitalize tabular-nums text-slate-400">
+                    {shown.map((p) => (
+                      <span key={p.method}>{name(p.method)} {((p.value / sum) * 100).toFixed(1)}%</span>
+                    ))}
+                  </p>
+                </div>
+              );
+            })()}
             <ul className="mt-4 space-y-2">
               {month.by_method.map((m) => (
                 <li key={m.method} className="flex justify-between text-sm">

@@ -4,8 +4,8 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.core.exceptions import ObjectDoesNotExist
-from django.db.models import Count, Sum
-from django.db.models.functions import ExtractHour
+from django.db.models import Count, DecimalField, Q, Sum, Value
+from django.db.models.functions import Coalesce, ExtractHour
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -47,7 +47,7 @@ class StatisticsView(APIView):
     """
 
     permission_classes = [HasGymAccess]
-    read_roles = (Role.OWNER,)
+    read_perm = "view_revenue"
 
     def get(self, request):
         gym = request.gym
@@ -133,6 +133,51 @@ class StatisticsView(APIView):
             (revenue_total / paying).quantize(Decimal("0.01")) if paying else Decimal("0.00")
         )
 
+        # ---- Extra statistics (8 Dec 2026): retention, collection, growth ----
+        def running(plans, day):
+            return any(s <= day <= e for s, e in plans)
+
+        as_of_end = min(date_to, today)
+        start_count = retained = 0
+        if date_from <= today:
+            for plans in plans_by_member.values():
+                if running(plans, date_from):
+                    start_count += 1
+                    if running(plans, as_of_end):
+                        retained += 1
+        retention_rate = round(retained * 100 / start_count, 1) if start_count else None
+
+        lost_members = 0
+        for plans in plans_by_member.values():
+            last_end = max(e for _, e in plans)
+            if date_from <= last_end <= date_to and last_end < today:
+                lost_members += 1
+
+        billed = collected = Decimal("0.00")
+        started = MemberSubscription.objects.filter(
+            gym=gym, is_cancelled=False, start_date__gte=date_from, start_date__lte=date_to
+        ).annotate(
+            paid_amount=Coalesce(
+                Sum("payments__amount", filter=Q(payments__is_void=False)),
+                Value(Decimal("0.00")),
+                output_field=DecimalField(max_digits=12, decimal_places=2),
+            )
+        )
+        for sub in started:
+            billed += sub.price
+            collected += min(sub.paid_amount, sub.price)
+        collection_rate = round(float(collected * 100 / billed), 1) if billed else None
+
+        length = (date_to - date_from).days + 1
+        prev_to = date_from - timedelta(days=1)
+        prev_from = prev_to - timedelta(days=length - 1)
+        prev_total = Payment.objects.filter(
+            gym=gym, is_void=False, paid_on__gte=prev_from, paid_on__lte=prev_to
+        ).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        growth_pct = (
+            round(float((revenue_total - prev_total) * 100 / prev_total), 1) if prev_total else None
+        )
+
         return Response(
             {
                 "date_from": date_from.isoformat(),
@@ -147,6 +192,30 @@ class StatisticsView(APIView):
                     "rate": rate,
                 },
                 "peak_hours": peak_hours,
+                "retention": {
+                    "members_at_start": start_count,
+                    "retained": retained,
+                    "lost": start_count - retained,
+                    "rate": retention_rate,
+                },
+                "collection": {
+                    "billed": billed,
+                    "collected": collected,
+                    "outstanding": billed - collected,
+                    "rate": collection_rate,
+                },
+                "membership_growth": {
+                    "new_members": new_members,
+                    "lost_members": lost_members,
+                    "net": new_members - lost_members,
+                },
+                "revenue_growth": {
+                    "previous_from": prev_from.isoformat(),
+                    "previous_to": prev_to.isoformat(),
+                    "previous_total": prev_total,
+                    "change": revenue_total - prev_total,
+                    "percent": growth_pct,
+                },
                 "revenue": {
                     "total": revenue_total,
                     "paying_members": paying,

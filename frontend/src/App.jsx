@@ -58,6 +58,17 @@ function OwnerOnly({ children }) {
   return <RequireRole roles={["owner"]}>{children}</RequireRole>;
 }
 
+// Opens the page for anyone who has at least one of these switches.
+function RequirePerm({ perms, children }) {
+  const { can } = useAuth();
+
+  if (!can(...perms)) {
+    return <p className="text-slate-400">You do not have access to this page.</p>;
+  }
+
+  return children;
+}
+
 export default function App() {
   return (
     <Routes>
@@ -81,11 +92,11 @@ export default function App() {
       >
         <Route path="/" element={<Dashboard />} />
 <Route path="/change-password" element={<ChangePassword />} />
-        <Route path="/statistics" element={<OwnerOnly><Statistics /></OwnerOnly>} />
+        <Route path="/statistics" element={<RequirePerm perms={["view_revenue"]}><Statistics /></RequirePerm>} />
 
         <Route
           path="/checkin"
-          element={<FrontDesk><CheckIn /></FrontDesk>}
+          element={<RequirePerm perms={["check_in"]}><CheckIn /></RequirePerm>}
         />
 
         <Route
@@ -95,7 +106,7 @@ export default function App() {
 
         <Route
           path="/members/new"
-          element={<FrontDesk><NewMember /></FrontDesk>}
+          element={<RequirePerm perms={["add_members"]}><NewMember /></RequirePerm>}
         />
 
         <Route
@@ -105,15 +116,15 @@ export default function App() {
 
         <Route
           path="/plans"
-          element={<FrontDesk><Plans /></FrontDesk>}
+          element={<RequirePerm perms={["manage_plans", "add_members", "collect_payments"]}><Plans /></RequirePerm>}
         />
         <Route
           path="/plans/:id"
-          element={<FrontDesk><PlanDetail /></FrontDesk>}
+          element={<RequirePerm perms={["manage_plans", "add_members", "collect_payments"]}><PlanDetail /></RequirePerm>}
         />
         <Route
           path="/payments"
-          element={<FrontDesk><Payments /></FrontDesk>}
+          element={<RequirePerm perms={["view_payments"]}><Payments /></RequirePerm>}
         />
         <Route
           path="/lists/:group"

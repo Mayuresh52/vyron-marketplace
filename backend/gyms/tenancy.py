@@ -2,6 +2,7 @@ from django.db import models
 from rest_framework import viewsets
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
+from .access import role_has
 from .models import GymMembership
 
 
@@ -44,6 +45,20 @@ class HasGymAccess(BasePermission):
         allowed = getattr(view, attr, None)
         if allowed is not None and membership.role not in allowed:
             return False
+
+        # Optional finer check: a named switch (or several; any one is enough)
+        # that the owner can change in Settings. A switch set for one action
+        # (perm_by_action) wins over the read/write switch.
+        perm_attr = "read_perm" if request.method in SAFE_METHODS else "write_perm"
+        perm = getattr(view, perm_attr, None)
+        by_action = getattr(view, "perm_by_action", None) or {}
+        action = getattr(view, "action", None)
+        if action in by_action:
+            perm = by_action[action]
+        if perm:
+            keys = (perm,) if isinstance(perm, str) else tuple(perm)
+            if not any(role_has(membership.gym, membership.role, k) for k in keys):
+                return False
 
         request.membership = membership
         request.gym = membership.gym

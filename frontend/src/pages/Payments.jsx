@@ -305,7 +305,7 @@ function Pager({ page, total, onPage }) {
 }
 
 export default function Payments() {
-  const { session } = useAuth();
+  const { session, can } = useAuth();
   const isOwner = session.role === "owner";
   const gymName = session.gym ? session.gym.name : "our gym";
 
@@ -408,13 +408,15 @@ export default function Payments() {
           <h1 className="text-2xl font-bold text-slate-100">Payments</h1>
           <p className="mt-1 text-slate-400">Collect pending dues and see the latest payments.</p>
         </div>
-        <button
-          type="button"
-          onClick={() => setModal({})}
-          className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-emerald-400"
-        >
-          <Plus size={16} /> Record payment
-        </button>
+        {can("collect_payments") && (
+          <button
+            type="button"
+            onClick={() => setModal({})}
+            className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-emerald-400"
+          >
+            <Plus size={16} /> Record payment
+          </button>
+        )}
       </div>
 
       {notice && (
@@ -646,7 +648,7 @@ export default function Payments() {
                               <MessageCircle size={16} />
                             </a>
                           )}
-                          {isOwner && !p.is_void && (
+                          {can("void_payments") && !p.is_void && (
                             <Link
                               to={`/members/${p.member}`}
                               title="Void: open the member, then void this payment"

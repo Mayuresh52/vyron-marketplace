@@ -476,7 +476,7 @@ export default function MemberDetail() {
   const [searchParams] = useSearchParams();
   const routerLocation = useLocation();
 
-  const { session } = useAuth();
+  const { session, can } = useAuth();
   const isOwner = session.role === "owner";
   const canDesk = session.role !== "trainer"; // owner or receptionist
 
@@ -685,7 +685,7 @@ export default function MemberDetail() {
                       >
                         {sub.status}
                       </span>
-                      {isOwner && (sub.status === "active" || sub.status === "upcoming") && (
+                      {can("void_payments") && (sub.status === "active" || sub.status === "upcoming") && (
                         <button
                           onClick={() => cancelSubscription(sub)}
                           className="text-sm text-slate-400 hover:text-red-400"
@@ -730,7 +730,7 @@ export default function MemberDetail() {
                         <p className="text-sm text-red-400">Void: {payment.void_reason}</p>
                       )}
                     </div>
-                    {isOwner && !payment.is_void && (
+                    {can("void_payments") && !payment.is_void && (
                       <button
                         onClick={() => voidPayment(payment)}
                         className="text-sm text-slate-400 hover:text-red-400"

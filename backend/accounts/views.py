@@ -6,6 +6,8 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from gyms.access import effective_permissions
+
 
 def build_session_payload(user):
     """What the frontend needs to know about the logged-in user.
@@ -31,6 +33,9 @@ def build_session_payload(user):
             else None
         ),
         "role": membership.role if membership else None,
+        "permissions": (
+            effective_permissions(membership.gym, membership.role) if membership else []
+        ),
     }
 
 

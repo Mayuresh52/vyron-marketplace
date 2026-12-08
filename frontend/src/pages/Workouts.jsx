@@ -421,8 +421,8 @@ function Templates({ heading, busyKey, onAdd, onCustomise }) {
 }
 
 export default function Workouts() {
-  const { session } = useAuth();
-  const canWrite = session.role !== "receptionist";
+  const { session, can } = useAuth();
+  const canWrite = can("build_workouts");
   const gymName = session.gym ? session.gym.name : "our gym";
   const drag = useRef(null);
 

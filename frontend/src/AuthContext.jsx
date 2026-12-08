@@ -33,13 +33,19 @@ export function AuthProvider({ children }) {
     setSession((s) => (s && s.gym ? { ...s, gym: { ...s.gym, name } } : s));
   }
 
+  // True if the logged-in user has ANY of these switches (the owner has all of them).
+  function can(...keys) {
+    const mine = (session && session.permissions) || [];
+    return keys.some((key) => mine.includes(key));
+  }
+
   async function logout() {
     await api("/auth/logout/", { method: "POST" });
     setSession(null);
   }
 
   return (
-    <AuthContext.Provider value={{ session, loading, login, logout, setGymLogo, setGymName }}>
+    <AuthContext.Provider value={{ session, loading, login, logout, setGymLogo, setGymName, can }}>
       {children}
     </AuthContext.Provider>
   );

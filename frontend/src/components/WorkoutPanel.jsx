@@ -10,9 +10,9 @@ import { planText } from "../workoutText";
 const list = (data) => (Array.isArray(data) ? data : data.results);
 
 export default function WorkoutPanel({ member, role }) {
-  const { session } = useAuth();
+  const { session, can } = useAuth();
   const gymName = session.gym ? session.gym.name : "our gym";
-  const canWrite = role !== "receptionist";
+  const canWrite = can("build_workouts");
   const [current, setCurrent] = useState(undefined); // undefined = loading
   const [templates, setTemplates] = useState([]);
   const [planId, setPlanId] = useState("");

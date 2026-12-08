@@ -46,6 +46,8 @@ class Gym(models.Model):
     expiring_days = models.PositiveSmallIntegerField(default=7)
     grace_days = models.PositiveSmallIntegerField(default=0)
     block_on_dues = models.BooleanField(default=False)      # e.g. "Mon-Sat 6am-10pm"
+    # Owner-editable access: only switches that differ from the defaults are stored.
+    role_permissions = models.JSONField(default=dict, blank=True)
     logo = models.ImageField(upload_to=gym_logo_path, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)

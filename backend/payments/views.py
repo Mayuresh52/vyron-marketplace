@@ -27,8 +27,9 @@ class PaymentViewSet(TenantModelViewSet):
     queryset = Payment.objects.select_related("member", "receipt")
     serializer_class = PaymentSerializer
     pagination_class = StandardPagination
-    read_roles = (Role.OWNER, Role.RECEPTIONIST)
-    write_roles = (Role.OWNER, Role.RECEPTIONIST)
+    read_perm = "view_payments"
+    write_perm = "collect_payments"
+    perm_by_action = {"void": "void_payments"}
     # Recorded and voided, never edited or deleted.
     http_method_names = ["get", "post", "head", "options"]
 
@@ -81,8 +82,6 @@ class PaymentViewSet(TenantModelViewSet):
 
     @action(detail=True, methods=["post"])
     def void(self, request, pk=None):
-        if request.membership.role != Role.OWNER:
-            raise PermissionDenied("Only the gym owner can void a payment.")
         payment = self.get_object()  # other gyms' payments are 404 here
 
         reason = str(request.data.get("reason", "")).strip()

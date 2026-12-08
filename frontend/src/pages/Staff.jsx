@@ -1125,7 +1125,9 @@ export default function Staff() {
         )}
       </section>
 
-      <RolePermissions />
+      <p className="rounded-lg bg-slate-800/50 p-3 text-sm text-slate-400">
+        What each role can do is set by the owner in Settings, under Roles &amp; Access.
+      </p>
 
       {/* Invitations */}
       <Collapsible id="invitations" title="Invitations" count={invitations.length}>

@@ -586,7 +586,7 @@ function DeskOverview({ role, gymName }) {
           to={`/lists/inactive?absent_days=${attendance.absent_days}`}
           icon={UserX}
           tone="blue"
-          label={`Not seen in ${attendance.absent_days} days`}
+          label={`Inactive (${attendance.absent_days}d+)`}
           value={attendance.absent_count}
           hint="Active plan, no recent visit"
         />
@@ -646,7 +646,7 @@ function DeskOverview({ role, gymName }) {
             <ul className="mt-4 space-y-2">
               {month.by_method.map((m) => (
                 <li key={m.method} className="flex justify-between text-sm">
-                  <span className="capitalize text-slate-400">{m.method.replace("_", " ")}</span>
+                  <span className="capitalize text-slate-400">{m.method === "upi" ? "UPI" : m.method.replace("_", " ")}</span>
                   <span className="font-medium">{formatMoney(m.total)}</span>
                 </li>
               ))}

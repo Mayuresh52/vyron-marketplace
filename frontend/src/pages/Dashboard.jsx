@@ -155,7 +155,7 @@ function Stat({ icon: Icon, tone, label, value, valueTitle, hint, to }) {
         </span>
       </div>
       <p
-        className="mt-2 text-3xl font-bold leading-none tabular-nums text-slate-100"
+        className="mt-2 text-[28px] font-bold leading-none tracking-tight tabular-nums text-slate-100"
         title={valueTitle || String(value)}
       >
         {value}
@@ -163,7 +163,7 @@ function Stat({ icon: Icon, tone, label, value, valueTitle, hint, to }) {
       <p className="mt-1.5 text-xs leading-snug text-slate-400">{hint}</p>
     </>
   );
-  const style = "bg-slate-800/50 lift block min-w-0 px-4 py-3";
+  const style = "bg-slate-800/50 lift block min-w-0 p-4";
   return to ? (
     <Link to={to} className={style}>{body}</Link>
   ) : (
@@ -278,7 +278,7 @@ function BarChart({ title, total, data, format, axis, badge, busy }) {
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-sm text-slate-400">{title}</h2>
-          <p className="mt-1 text-2xl font-bold text-slate-100">{total}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-slate-100">{total}</p>
         </div>
         <span className="rounded-full bg-slate-700 px-2 py-0.5 text-xs text-slate-300">{badge}</span>
       </div>
@@ -492,12 +492,12 @@ function QuickActions() {
   return (
     <section className="bg-slate-800/50 flex flex-col p-5">
       <h2 className="text-sm text-slate-400">Quick actions</h2>
-      <ul className="mt-3 flex flex-1 flex-col divide-y divide-slate-700">
+      <ul className="mt-3 flex flex-1 flex-col gap-2.5">
         {QUICK_ACTIONS.map((a) => (
           <li key={a.title} className="flex-1">
             <Link
               to={a.to}
-              className="group flex h-full items-center gap-4 py-3 transition-colors duration-150"
+              className="group flex h-full items-center gap-4 rounded-lg border border-white/[0.06] bg-white/[0.02] p-3 transition-colors duration-150 hover:bg-white/[0.05]"
             >
               <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${TONES[a.tone]}`}>
                 <a.icon size={20} />
@@ -586,7 +586,7 @@ function DeskOverview({ role, gymName }) {
           to={`/lists/inactive?absent_days=${attendance.absent_days}`}
           icon={UserX}
           tone="blue"
-          label={`Inactive (${attendance.absent_days}d+)`}
+          label={`Inactive ${attendance.absent_days}d`}
           value={attendance.absent_count}
           hint="Active plan, no recent visit"
         />
@@ -641,13 +641,13 @@ function DeskOverview({ role, gymName }) {
         {isOwner && (
           <section className="bg-slate-800/50 p-5">
             <h2 className="text-sm text-slate-400">Revenue this month</h2>
-            <p className="mt-1 text-2xl font-bold text-slate-100">{formatMoney(month.total)}</p>
+            <p className="mt-1 text-2xl font-bold tabular-nums text-slate-100">{formatMoney(month.total)}</p>
             <p className="text-xs text-slate-500">{month.count} payments, voids excluded</p>
             <ul className="mt-4 space-y-2">
               {month.by_method.map((m) => (
                 <li key={m.method} className="flex justify-between text-sm">
                   <span className="capitalize text-slate-400">{m.method === "upi" ? "UPI" : m.method.replace("_", " ")}</span>
-                  <span className="font-medium">{formatMoney(m.total)}</span>
+                  <span className="font-medium tabular-nums">{formatMoney(m.total)}</span>
                 </li>
               ))}
             </ul>

@@ -203,6 +203,7 @@ class AttendanceAndRenewalReportTests(TestCase):
         self.assertEqual(sum(r["count"] for r in body["busiest_weekdays"]), 3)
 
     def test_absent_members(self):
+        self.sub(self.m1, -5, 24)  # a plan is running, so the member counts
         self.visit(self.m1, -20)
         self.visit(self.m2, -1)
         body = self.client.get("/api/reports/attendance/").json()
@@ -213,6 +214,8 @@ class AttendanceAndRenewalReportTests(TestCase):
         self.assertEqual(body["absent_count"], 0)
 
     def test_never_visited_counts_as_absent(self):
+        self.sub(self.m1, -5, 24)
+        self.sub(self.m2, -5, 24)
         body = self.client.get("/api/reports/attendance/").json()
         self.assertEqual(body["absent_count"], 2)
         self.assertIsNone(body["absent_members"][0]["last_visit"])

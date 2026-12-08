@@ -134,7 +134,18 @@ class AttendanceReportView(APIView):
             .annotate(last=Max("date"))
         )
         absent = []
-        for member in Member.objects.filter(gym=request.gym, is_active=True):
+        # Same meaning of "active" as the Active plans card: a plan is running today.
+        running = MemberSubscription.objects.filter(
+            gym=request.gym,
+            member=OuterRef("pk"),
+            is_cancelled=False,
+            start_date__lte=today,
+            end_date__gte=today,
+        )
+        members_with_plan = Member.objects.filter(
+            gym=request.gym, is_active=True
+        ).filter(Exists(running))
+        for member in members_with_plan:
             last = last_visit.get(member.id)
             if last is None or last < cutoff:
                 absent.append(

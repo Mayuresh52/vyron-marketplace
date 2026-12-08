@@ -587,7 +587,7 @@ function DeskOverview({ role, gymName }) {
           tone="blue"
           label={`Not seen in ${attendance.absent_days} days`}
           value={attendance.absent_count}
-          hint="Haven't visited recently"
+          hint="Active plan, no recent visit"
         />
         <Stat
           to="/lists/active"

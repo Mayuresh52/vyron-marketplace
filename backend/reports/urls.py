@@ -1,5 +1,6 @@
 from django.urls import path
 
+from .statistics import StatisticsView
 from .views import (
     AttendanceReportView,
     DuesReportView,
@@ -23,5 +24,6 @@ urlpatterns = [
     path("reports/dues/", DuesReportView.as_view(), name="report-dues"),
     path("reports/recent-payments/", RecentPaymentsView.as_view(), name="report-recent-payments"),
     path("reports/alerts/", AlertsView.as_view(), name="report-alerts"),    
-    path("reports/search/", SearchView.as_view(), name="report-search"),
+path("reports/search/", SearchView.as_view(), name="report-search"),
+    path("reports/statistics/", StatisticsView.as_view(), name="report-statistics"),
 ]

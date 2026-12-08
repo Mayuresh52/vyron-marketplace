@@ -9,6 +9,26 @@ export function formatMoney(value) {
   });
 }
 
+// Short money for tight spaces: 978650 -> "₹9.79L", 12500000 -> "₹1.25Cr".
+// Below one lakh it shows the full rupee amount without paise ("₹98,500").
+// Always pair it with the exact amount (formatMoney) in a tooltip.
+export function formatCompactMoney(value) {
+  const number = Number(value);
+  if (Number.isNaN(number)) return value;
+  const abs = Math.abs(number);
+  const sign = number < 0 ? "-" : "";
+  if (abs >= 1e5) {
+    const lakh = Number((abs / 1e5).toFixed(2));
+    if (lakh < 100) return `${sign}₹${lakh}L`;
+    return `${sign}₹${Number((abs / 1e7).toFixed(2))}Cr`;
+  }
+  return number.toLocaleString("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 0,
+  });
+}
+
 // The server stores UTC instants; the browser shows them in local time.
 export function formatDateTime(value) {
   const date = new Date(value);

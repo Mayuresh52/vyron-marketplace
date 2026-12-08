@@ -19,6 +19,7 @@ import Payments from "./pages/Payments";
 import Receipt from "./pages/Receipt";
 import Settings from "./pages/Settings";
 import Rewards from "./pages/Rewards";
+import Statistics from "./pages/Statistics";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import ChangePassword from "./pages/ChangePassword";
@@ -79,7 +80,8 @@ export default function App() {
         }
       >
         <Route path="/" element={<Dashboard />} />
-        <Route path="/change-password" element={<ChangePassword />} />
+<Route path="/change-password" element={<ChangePassword />} />
+        <Route path="/statistics" element={<OwnerOnly><Statistics /></OwnerOnly>} />
 
         <Route
           path="/checkin"

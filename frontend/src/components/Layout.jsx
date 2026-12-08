@@ -13,7 +13,8 @@ import {
   LogOut,
   ScanLine,
   Settings,
-  Trash2,
+Trash2,
+  TrendingUp,
   Upload,
   UserCog,
   Users,
@@ -33,6 +34,7 @@ const NAV = [
   { to: "/workouts", label: "Workouts", icon: Dumbbell, roles: ["owner", "receptionist", "trainer"] },
   { to: "/import", label: "Import", icon: Upload, roles: ["owner"] },
   { to: "/staff", label: "Staff", icon: UserCog, roles: ["owner"] },
+{ to: "/statistics", label: "Statistics", icon: TrendingUp, roles: ["owner"] },
   { to: "/settings", label: "Settings", icon: Settings, roles: ["owner"] },
 ];
 

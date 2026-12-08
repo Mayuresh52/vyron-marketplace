@@ -150,7 +150,7 @@ function Stat({ icon: Icon, tone, label, value, valueTitle, hint, to }) {
     <>
       <div className="flex items-center justify-between gap-2">
         <p className={`truncate text-[11px] font-semibold uppercase tracking-wider ${TONE_TEXT[tone]}`}>{label}</p>
-        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${TONES[tone]}`}>
+        <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${TONES[tone]}`}>
           <Icon size={16} />
         </span>
       </div>
@@ -163,7 +163,7 @@ function Stat({ icon: Icon, tone, label, value, valueTitle, hint, to }) {
       <p className="mt-1.5 text-xs leading-snug text-slate-400">{hint}</p>
     </>
   );
-  const style = "bg-slate-800/50 lift block min-w-0 p-4";
+  const style = "bg-slate-800/50 lift block min-w-0 px-4 py-3";
   return to ? (
     <Link to={to} className={style}>{body}</Link>
   ) : (
@@ -522,7 +522,7 @@ function Skeletons() {
   return (
     <div className="space-y-6">
       <div className="skeleton h-28" />
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 2xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
         {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="skeleton h-28" />)}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
@@ -580,7 +580,7 @@ function DeskOverview({ role, gymName }) {
     <div className="space-y-6">
       <TodayStrip items={todayItems} />
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 2xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
         <Stat
           
           to={`/lists/inactive?absent_days=${attendance.absent_days}`}

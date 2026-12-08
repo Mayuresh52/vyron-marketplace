@@ -264,7 +264,7 @@ class MemberStatsView(APIView):
                 "new_this_month": members.filter(created_at__gte=month_start).count(),
             }
         )  
-LIST_GROUPS = ("active", "expired", "new", "expiring", "checkins")
+LIST_GROUPS = ("active", "expired", "new", "expiring", "inactive", "checkins")
 
 
 class MemberListView(APIView):
@@ -315,6 +315,17 @@ class MemberListView(APIView):
                 latest_end__gte=today + timedelta(days=low),
                 latest_end__lte=today + timedelta(days=high),
             )
+        elif group == "inactive":
+            # Same rule as the dashboard card: a plan is running and no recent visit.
+            days = int_param(request, "absent_days", 14, 1, 365)
+            cutoff = today - timedelta(days=days)
+            recent = Attendance.objects.filter(
+                gym=gym, member=OuterRef("pk"), date__gte=cutoff
+            )
+            members = members.filter(is_active=True).filter(
+                Exists(subs.filter(start_date__lte=today, end_date__gte=today)),
+                ~Exists(recent),
+            )
         else:  # checkins today
             visited = Attendance.objects.filter(gym=gym, date=today).values("member_id")
             members = members.filter(id__in=visited)
@@ -351,6 +362,8 @@ class MemberListView(APIView):
             )
         if group == "expiring":
             rows.sort(key=lambda r: r["end_date"])
+        if group == "inactive":
+            rows.sort(key=lambda r: r["last_visit"] or "")
         return Response({"group": group, "count": len(rows), "results": rows})      
 class PlanDetailReportView(APIView):
     """One plan's details and everyone who bought it: current and previous."""

@@ -583,6 +583,7 @@ function DeskOverview({ role, gymName }) {
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 2xl:grid-cols-6">
         <Stat
           
+          to={`/lists/inactive?absent_days=${attendance.absent_days}`}
           icon={UserX}
           tone="blue"
           label={`Not seen in ${attendance.absent_days} days`}

@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Phone, Users } from "lucide-react";
+import { ArrowLeft, MessageCircle, Phone, Users } from "lucide-react";
 import { api, errorText } from "../api";
 import { formatDate } from "../format";
+import { useAuth } from "../AuthContext";
+import { whatsappLink } from "../whatsapp";
 
 const TITLES = {
   checkins: ["Check-ins today", "Members who checked in today."],
@@ -10,6 +12,7 @@ const TITLES = {
   expired: ["Expired plans", "Members who need to renew."],
   new: ["New members", "Members who joined this month."],
   expiring: ["Expiring soon", "Members whose plan is ending soon."],
+  inactive: ["Not seen recently", "Members with a running plan who have not visited lately."],
 };
 
 function initials(name) {
@@ -35,6 +38,13 @@ export default function MemberList() {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
   const [title, subtitle] = TITLES[group] || ["Members", ""];
+  const { session } = useAuth();
+  const gymName = session.gym?.name || "our gym";
+  const remind = ["inactive", "expiring", "expired"].includes(group);
+  const messageFor = (r) =>
+    group === "inactive"
+      ? `Hi ${r.full_name}, we haven't seen you at ${gymName} for a while. Hope all is well. Come back and train with us!`
+      : `Hi ${r.full_name}, your ${r.plan_name || ""} membership at ${gymName} ends on ${r.end_date ? formatDate(r.end_date) : "soon"}. Renew now and keep your streak going!`;
   const query = new URLSearchParams(searchParams);
   query.set("group", group);
   const queryText = query.toString();
@@ -87,6 +97,7 @@ export default function MemberList() {
                 <th className="px-4 py-3 font-medium">Ends on</th>
                 <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium">Last visit</th>
+                {remind && <th className="px-4 py-3 font-medium">Remind</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-700">
@@ -109,6 +120,22 @@ export default function MemberList() {
                   <td className="px-4 py-3 text-slate-300">{r.end_date ? formatDate(r.end_date) : "—"}</td>
                   <td className="px-4 py-3"><DaysBadge days={r.days_left} /></td>
                   <td className="px-4 py-3 text-slate-400">{r.last_visit ? formatDate(r.last_visit) : "Never"}</td>
+                  {remind && (
+                    <td className="px-4 py-3">
+                      {whatsappLink(r.phone, messageFor(r)) && (
+                        <a
+                          href={whatsappLink(r.phone, messageFor(r))}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={`Send WhatsApp reminder to ${r.full_name}`}
+                          aria-label={`Send WhatsApp reminder to ${r.full_name}`}
+                          className="inline-flex rounded-lg p-2 text-emerald-400 transition-colors duration-150 hover:bg-emerald-500/15"
+                        >
+                          <MessageCircle size={18} />
+                        </a>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

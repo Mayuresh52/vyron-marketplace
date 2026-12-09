@@ -49,6 +49,10 @@ class Gym(models.Model):
     # Owner-editable access: only switches that differ from the defaults are stored.
     role_permissions = models.JSONField(default=dict, blank=True)
     logo = models.ImageField(upload_to=gym_logo_path, blank=True)
+    # Automatic WhatsApp (paid Business API). Everything is OFF until the owner turns it on.
+    auto_wa_enabled = models.BooleanField(default=False)
+    auto_wa_expired = models.BooleanField(default=False)
+    auto_wa_test_mode = models.BooleanField(default=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -103,3 +107,4 @@ class GymMembership(models.Model):
 
     def __str__(self):
         return f"{self.user.email} - {self.role} @ {self.gym.name}"
+from .wa_log import WhatsAppMessageLog  # noqa: F401,E402

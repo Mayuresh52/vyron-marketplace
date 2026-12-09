@@ -4,6 +4,8 @@ import { api, errorText } from "../api";
 import { useAuth } from "../AuthContext";
 import Field from "../components/Field";
 import { formatMoney } from "../format";
+import AutoWhatsappCard from "../components/AutoWhatsappCard";
+
 
 const STATES = [
   ["01", "Jammu and Kashmir"], ["02", "Himachal Pradesh"], ["03", "Punjab"], ["04", "Chandigarh"],
@@ -249,6 +251,9 @@ function toForm(data) {
     expiring_days: String(data.expiring_days ?? 7),
     grace_days: String(data.grace_days ?? 0),
     block_on_dues: Boolean(data.block_on_dues),
+    auto_wa_enabled: Boolean(data.auto_wa_enabled),
+    auto_wa_expired: Boolean(data.auto_wa_expired),
+    auto_wa_test_mode: data.auto_wa_test_mode !== false,    
     access: buildAccess(data),
     catalog: data.permission_catalog,
   };
@@ -412,6 +417,9 @@ export default function Settings() {
           expiring_days: Number(form.expiring_days) || 7,
           grace_days: Number(form.grace_days) || 0,
           block_on_dues: form.block_on_dues,
+          auto_wa_enabled: form.auto_wa_enabled,
+          auto_wa_expired: form.auto_wa_expired,
+          auto_wa_test_mode: form.auto_wa_test_mode,          
           role_permissions: form.access,
         },
       });
@@ -667,7 +675,7 @@ export default function Settings() {
                   ))}
                 </>
               )}
-
+              {tab === 2 && <AutoWhatsappCard form={form} setForm={setForm} />}
               {tab === 4 && form.catalog && <AccessPanel form={form} setForm={setForm} />}
 
               {tab === 3 && (

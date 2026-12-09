@@ -33,11 +33,16 @@ DEFAULTS = {
 
 EDITABLE_ROLES = ("receptionist", "trainer")
 
+# Trainers see only their assigned members, so they can never hold the money switches.
+TRAINER_LOCKED = {"view_payments", "collect_payments", "void_payments", "view_revenue"}
+
 
 def role_has(gym, role, key):
     """True if this role may use this switch in this gym."""
     if role == Role.OWNER:
         return True
+    if role == Role.TRAINER and key in TRAINER_LOCKED:
+        return False
     overrides = (gym.role_permissions or {}).get(role, {})
     if key in overrides:
         return bool(overrides[key])
@@ -64,6 +69,8 @@ def clean_role_permissions(value):
         for key, on in switches.items():
             if key not in known:
                 raise ValueError(f"Unknown permission '{key}'.")
+            if role == "trainer" and key in TRAINER_LOCKED:
+                continue
             if not isinstance(on, bool):
                 raise ValueError("Each switch must be true or false.")
             if on != (key in DEFAULTS[role]):
@@ -78,4 +85,5 @@ def catalog_payload():
     return {
         "permissions": PERMISSIONS,
         "defaults": {role: sorted(keys) for role, keys in DEFAULTS.items()},
+        "trainer_locked": sorted(TRAINER_LOCKED),
     }

@@ -18,7 +18,9 @@ class TrainerAssignmentViewSet(TenantModelViewSet):
     serializer_class = TrainerAssignmentSerializer
 
     read_roles = (Role.OWNER, Role.RECEPTIONIST, Role.TRAINER)
-    write_roles = (Role.OWNER, Role.RECEPTIONIST)
+    # Needs the "Manage plans and assign trainers" switch (owner always has it).
+    write_perm = "manage_plans"
+    perm_by_action = {"trainers": "manage_plans"}
 
     # No edit, no delete: unassign instead.
     http_method_names = ["get", "post", "head", "options"]

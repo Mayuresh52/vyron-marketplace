@@ -2,7 +2,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 from django.test import TestCase
-
+from trainers.views import TrainerAssignmentViewSet
 from accounts.models import User
 from attendance.views import AttendanceViewSet
 from members.serializers import MemberSerializer
@@ -122,4 +122,14 @@ class SwitchCheckTests(TestCase):
         self.assertTrue(self.allowed("trainer", **write))
         self.assertTrue(self.allowed("receptionist", **write))
         self.give("receptionist", add_members=False)
-        self.assertFalse(self.allowed("receptionist", **write))        
+        self.assertFalse(self.allowed("receptionist", **write))  
+
+    def test_trainer_assignment_follows_manage_plans(self):
+        self.assertEqual(TrainerAssignmentViewSet.write_perm, "manage_plans")
+        self.assertIsNone(getattr(TrainerAssignmentViewSet, "write_roles", None))
+        write = dict(write_perm="manage_plans", method="POST")
+        self.assertTrue(self.allowed("receptionist", **write))
+        self.assertFalse(self.allowed("trainer", **write))
+        self.give("receptionist", manage_plans=False)
+        self.assertFalse(self.allowed("receptionist", **write))
+        self.assertTrue(self.allowed("owner", **write))           

@@ -172,8 +172,9 @@ function AccessPanel({ form, setForm }) {
                 {catalog.permissions
                   .filter((p) => p.group === group)
                   .map((perm) => {
-                    const on = form.access[role][perm.key];
-                    const enforced = ENFORCED.has(perm.key);
+                    const locked = role === "trainer" && (catalog.trainer_locked || []).includes(perm.key);
+                    const on = !locked && form.access[role][perm.key];
+                    const enforced = ENFORCED.has(perm.key) && !locked;
                     const asking = pending && pending.role === role && pending.key === perm.key;
                     return (
                       <div key={perm.key} className="py-2">
@@ -181,8 +182,12 @@ function AccessPanel({ form, setForm }) {
                           <div className="min-w-0">
                             <p className="text-sm text-slate-200">{perm.label}</p>
                             {perm.risky && <p className="text-xs text-amber-400">Sensitive</p>}
-                            {!enforced && (
-                              <p className="text-xs text-slate-500">Not active yet. Coming in the next update.</p>
+                            {locked ? (
+                              <p className="text-xs text-slate-500">Not available for trainers.</p>
+                            ) : (
+                              !enforced && (
+                                <p className="text-xs text-slate-500">Not active yet. Coming in the next update.</p>
+                              )
                             )}
                           </div>
                           <Toggle

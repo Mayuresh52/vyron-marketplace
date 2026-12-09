@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 from .models import Gym, GymMembership
 from .access import catalog_payload, clean_role_permissions
 from .tenancy import HasGymAccess
+from .wa_report import wa_log_payload
 
 Role = GymMembership.Role
 
@@ -92,7 +93,7 @@ class GymProfileView(APIView):
     write_roles = (Role.OWNER,)
 
     def get(self, request):
-        data = dict(GymProfileSerializer(request.gym).data)
+        data = {**GymProfileSerializer(request.gym).data, "wa_log": wa_log_payload(request.gym)}
         data["permission_catalog"] = catalog_payload()
         return Response(data)
 

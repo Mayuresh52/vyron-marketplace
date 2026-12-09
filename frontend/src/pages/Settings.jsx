@@ -5,7 +5,7 @@ import { useAuth } from "../AuthContext";
 import Field from "../components/Field";
 import { formatMoney } from "../format";
 import AutoWhatsappCard from "../components/AutoWhatsappCard";
-
+import WhatsappLogCard from "../components/WhatsappLogCard";
 
 const STATES = [
   ["01", "Jammu and Kashmir"], ["02", "Himachal Pradesh"], ["03", "Punjab"], ["04", "Chandigarh"],
@@ -368,7 +368,7 @@ export default function Settings() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-
+  const [waLog, setWaLog] = useState(null);
   useEffect(() => {
     let cancelled = false;
     api("/gym/")
@@ -376,6 +376,7 @@ export default function Settings() {
         if (cancelled) return;
         const next = toForm(data);
         setCode(data.code || "");
+        setWaLog(data.wa_log || null);        
         setForm(next);
         setSaved(JSON.stringify(next));
         setCustomRate(!RATE_CHIPS.some(([v]) => v === next.gst_rate));
@@ -676,6 +677,7 @@ export default function Settings() {
                 </>
               )}
               {tab === 2 && <AutoWhatsappCard form={form} setForm={setForm} />}
+              {tab === 2 && <WhatsappLogCard log={waLog} />}
               {tab === 4 && form.catalog && <AccessPanel form={form} setForm={setForm} />}
 
               {tab === 3 && (

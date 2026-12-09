@@ -6,6 +6,7 @@ import Field from "../components/Field";
 import { formatMoney } from "../format";
 import AutoWhatsappCard from "../components/AutoWhatsappCard";
 import WhatsappLogCard from "../components/WhatsappLogCard";
+import DevicesPanel from "../components/DevicesPanel";
 
 const STATES = [
   ["01", "Jammu and Kashmir"], ["02", "Himachal Pradesh"], ["03", "Punjab"], ["04", "Chandigarh"],
@@ -24,7 +25,7 @@ const CODE_BY_NAME = Object.fromEntries(STATES.map(([c, n]) => [n.toLowerCase(),
 const GST_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/;
 const RATE_CHIPS = [["0", "0% (Exempt)"], ["5", "5%"], ["18", "18%"]];
 
-const TABS = ["General & Branding", "Billing & GST", "WhatsApp Templates", "Check-in Rules", "Roles & Access"];
+const TABS = ["General & Branding", "Billing & GST", "WhatsApp Templates", "Check-in Rules", "Roles & Access", "Devices"];
 
 const DEFAULT_WA = {
   dues: "Hi {member_name}, a balance of {amount_due} is pending at {gym_name}. Please clear it at the front desk. Thank you!",
@@ -254,6 +255,7 @@ function toForm(data) {
     auto_wa_enabled: Boolean(data.auto_wa_enabled),
     auto_wa_expired: Boolean(data.auto_wa_expired),
     auto_wa_test_mode: data.auto_wa_test_mode !== false,    
+    card_checkin_enabled: Boolean(data.card_checkin_enabled),
     access: buildAccess(data),
     catalog: data.permission_catalog,
   };
@@ -421,6 +423,7 @@ export default function Settings() {
           auto_wa_enabled: form.auto_wa_enabled,
           auto_wa_expired: form.auto_wa_expired,
           auto_wa_test_mode: form.auto_wa_test_mode,          
+          card_checkin_enabled: form.card_checkin_enabled,
           role_permissions: form.access,
         },
       });
@@ -679,11 +682,12 @@ export default function Settings() {
               {tab === 2 && <AutoWhatsappCard form={form} setForm={setForm} />}
               {tab === 2 && <WhatsappLogCard log={waLog} />}
               {tab === 4 && form.catalog && <AccessPanel form={form} setForm={setForm} />}
+              {tab === 5 && <DevicesPanel form={form} setForm={setForm} />}
 
               {tab === 3 && (
                 <>
                   <p className="text-sm text-slate-400">
-                    Saved now; check-in, the dashboard and the bell will start using these rules in the next update.
+The grace period is used by check-in now. The other rules start working in a later update.
                   </p>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Field label={"“Expiring soon” means ends within (days)"} type="number" min="1" max="30" value={form.expiring_days} onChange={set("expiring_days")} />

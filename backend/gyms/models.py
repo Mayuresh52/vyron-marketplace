@@ -53,6 +53,7 @@ class Gym(models.Model):
     auto_wa_enabled = models.BooleanField(default=False)
     auto_wa_expired = models.BooleanField(default=False)
     auto_wa_test_mode = models.BooleanField(default=True)
+    card_checkin_enabled = models.BooleanField(default=False)  # RFID card check-in, owner switch
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

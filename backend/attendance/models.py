@@ -10,6 +10,7 @@ class Attendance(TenantOwnedModel):
     class Method(models.TextChoices):
         MANUAL = "manual", "Manual"
         QR = "qr", "QR / barcode"
+        CARD = "card", "RFID card"
         DEVICE = "device", "Biometric device"  # reserved for the future fingerprint step
 
     member = models.ForeignKey(

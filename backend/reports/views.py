@@ -25,6 +25,7 @@ from gyms.timeutils import gym_today
 from members.models import Member
 from memberships.models import MemberSubscription, MembershipPlan
 from payments.models import Payment
+from .reward_alerts import reward_alerts
 
 Role = GymMembership.Role
 
@@ -709,7 +710,8 @@ class AlertsView(APIView):
                 }
             )
 
-        return Response({"as_of": today.isoformat(), "count": len(results), "results": results})    
+        results = reward_alerts(gym, day_start) + results
+        return Response({"as_of": today.isoformat(), "count": len(results), "results": results})
 class SearchView(APIView):
     """Quick search for the top bar: members by name or phone, plans by name."""
 

@@ -2,17 +2,21 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, CreditCard, Search, User } from "lucide-react";
 import { api } from "../api";
+import { useAuth } from "../AuthContext"; 
 import { formatMoney } from "../format";
 
 const PAGES = [
-  { title: "Payments", sub: "Pending dues and recent payments", to: "/payments" },
-  { title: "Check-in", sub: "Record gym attendance", to: "/checkin" },
-  { title: "Add member", sub: "Register a new member", to: "/members/new" },
+  { title: "Payments", sub: "Pending dues and recent payments", to: "/payments", perm: "view_payments" },
+  { title: "Check-in", sub: "Record gym attendance", to: "/checkin", perm: "check_in" },
+  { title: "Add member", sub: "Register a new member", to: "/members/new", perm: "add_members" },
   { title: "Members", sub: "All gym members", to: "/members" },
   { title: "Plans", sub: "Membership plans and prices", to: "/plans" },
   { title: "Workouts", sub: "Workout plans", to: "/workouts" },
   { title: "Import", sub: "Bulk import members", to: "/import", ownerOnly: true },
   { title: "Staff", sub: "Receptionists and trainers", to: "/staff", ownerOnly: true },
+  { title: "Rewards", sub: "CP rewards and coupons", to: "/rewards", ownerOnly: true },
+  { title: "Statistics", sub: "Growth, retention and revenue", to: "/statistics", perm: "view_revenue" },
+  { title: "Settings", sub: "Gym details, roles, card check-in", to: "/settings", ownerOnly: true },
 ];
 
 const TONE = {
@@ -25,6 +29,7 @@ const EMPTY = { members: [], plans: [] };
 
 export default function SearchBox({ role }) {
   const navigate = useNavigate();
+  const { can } = useAuth();
   const [q, setQ] = useState("");
   const [found, setFound] = useState(EMPTY);
   const [open, setOpen] = useState(false);
@@ -99,7 +104,7 @@ export default function SearchBox({ role }) {
     const low = term.toLowerCase();
     if (low) {
       PAGES.filter(
-        (pg) => (!pg.ownerOnly || role === "owner") && pg.title.toLowerCase().includes(low)
+        (pg) => (!pg.ownerOnly || role === "owner") && (!pg.perm || can(pg.perm)) && (pg.title + " " + pg.sub).toLowerCase().includes(low)
       ).forEach((pg) =>
         list.push({
           key: `g${pg.to}`,
@@ -112,7 +117,7 @@ export default function SearchBox({ role }) {
       );
     }
     return list;
-  }, [shown, term, role]);
+  }, [shown, term, role, can]);
 
   function go(item) {
     navigate(item.to);

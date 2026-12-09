@@ -108,7 +108,7 @@ class AttendanceTests(TestCase):
     def test_no_active_subscription_is_refused(self):
         response = self.checkin()
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json()["code"], "no_active_subscription")
+        self.assertEqual(response.json()["code"], "plan_expired")
         self.assertEqual(Attendance.objects.count(), 0)
 
     def test_expired_upcoming_and_cancelled_subscriptions_are_refused(self):
@@ -124,10 +124,13 @@ class AttendanceTests(TestCase):
             self.make_sub(member, **kwargs)
             response = self.checkin(member)
             self.assertEqual(response.status_code, 409, label)
-            self.assertEqual(response.json()["code"], "no_active_subscription", label)
+            self.assertEqual(response.json()["code"], "plan_expired", label)
         self.assertEqual(Attendance.objects.count(), 0)
 
     def test_override_admits_and_is_flagged(self):
+        Gym.objects.filter(pk=self.gym_a.pk).update(grace_days=10)
+        self.gym_a.refresh_from_db()
+        self.make_sub(self.member_a, start_offset=-35)  # ended 6 days ago
         response = self.checkin(override=True)
         self.assertEqual(response.status_code, 201)
         self.assertTrue(response.json()["was_override"])

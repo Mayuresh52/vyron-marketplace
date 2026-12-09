@@ -19,6 +19,7 @@ import { formatDateTime, formatMoney } from "../format";
 import { whatsappLink } from "../whatsapp";
 import CameraScanner from "../components/CameraScanner";
 import useScannerFocus from "../components/useScannerFocus";
+import CardModeToggle from "../components/CardModeToggle";
 
 const CARD = {
   ok: { box: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300", Icon: CircleCheck },
@@ -204,6 +205,8 @@ export default function CheckIn() {
   const seen = useRef({}); // member id -> member, so recent rows can show plan and dues
 
   const [kiosk, setKiosk] = useState(false);
+  const [cardMode, setCardMode] = useState(() => { try { return localStorage.getItem("gym-card-mode") === "1"; } catch { return false; } });
+  const toggleCard = () => setCardMode((on) => { try { localStorage.setItem("gym-card-mode", on ? "0" : "1"); } catch { /* storage unavailable */ } return !on; });
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState([]);
@@ -224,7 +227,7 @@ export default function CheckIn() {
 
   useEffect(() => {
     // A pass code is not a name: never send it to the member search.
-    if (query.length < 2 || PASS.test(query)) {
+    if (query.length < 2 || PASS.test(query) || cardMode) {
       setMatches([]);
       return;
     }
@@ -243,7 +246,7 @@ export default function CheckIn() {
     return () => {
       cancelled = true;
     };
-  }, [query]);
+  }, [query, cardMode]);
 
   useEffect(() => {
     let cancelled = false;
@@ -357,7 +360,7 @@ export default function CheckIn() {
           title: "Pass not recognised",
           detail: kiosk
             ? "Please see the front desk"
-            : "This QR / barcode does not belong to a member of this gym.",
+            : "This QR, barcode or card does not belong to a member of this gym."
         });
         setDenied(bumpDenied());
         beep(false);
@@ -374,13 +377,13 @@ export default function CheckIn() {
           title: "Already checked in",
           detail: ago(earlier?.checked_in_at),
         });
-      } else if (code === "no_active_subscription") {
+      } else if (code === "no_active_subscription" || code === "plan_expired") {
         const sub = member.current_subscription;
         const why = sub && sub.days_left < 0 ? `Plan expired ${days(-sub.days_left)} ago` : "No active plan";
         setOutcome({
           kind: "blocked",
           member,
-          title: "Access Denied",
+          title: "Access Denied", hard: code === "plan_expired",
           detail: kiosk ? `${why} · Please see the front desk` : why,
         });
         setDenied(bumpDenied());
@@ -389,7 +392,7 @@ export default function CheckIn() {
         setOutcome({
           kind: "error",
           member,
-          title: "Something went wrong",
+          title: code === "card_mode_off" ? "Card check-in is off" : "Something went wrong",
           detail: err.data?.detail || errorText(err),
         });
       }
@@ -406,7 +409,7 @@ export default function CheckIn() {
     e.preventDefault();
     const q = search.trim();
     if (q.length < 2 || busyId) return;
-    if (PASS.test(q) || PASS_FULL.test(q)) {
+    if (PASS.test(q) || PASS_FULL.test(q) || cardMode) {
       checkIn(null, false, q);
       return;
     }
@@ -485,7 +488,8 @@ export default function CheckIn() {
         </div>
       )}
 
-      {error && <p className="text-sm text-red-400">{error}</p>}
+{error && <p className="text-sm text-red-400">{error}</p>}
+      {!kiosk && <CardModeToggle on={cardMode} onToggle={toggleCard} />}
 
       <div className="space-y-3">
         <input
@@ -495,7 +499,7 @@ export default function CheckIn() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           onKeyDown={onEnter}
-          placeholder={kiosk ? "Type your name or phone number" : "Type a name or phone number, or scan a pass"}
+placeholder={cardMode ? "Tap a card on the reader" : kiosk ? "Type your name or phone number" : "Type a name or phone number, or scan a pass"}
           className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-lg text-slate-100 placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
         />
         {!kiosk && <CameraScanner onCode={(code) => checkIn(null, false, code)} />}
@@ -519,7 +523,7 @@ export default function CheckIn() {
                     Renew Now
                   </Link>
                   <button
-                    onClick={admitAnyway}
+                    onClick={admitAnyway} hidden={outcome.hard}
                     className="rounded-lg border border-red-400 px-4 py-2 text-sm hover:bg-red-500/10"
                   >
                     Admit anyway
@@ -531,7 +535,7 @@ export default function CheckIn() {
           </div>
         )}
 
-        {query.length >= 2 && !PASS.test(query) && matches.length === 0 && (
+{!cardMode && query.length >= 2 && !PASS.test(query) && matches.length === 0 && (
           <p className="text-sm text-slate-400">No active member matches.</p>
         )}
         <ul className="space-y-2">

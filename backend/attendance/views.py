@@ -1,3 +1,5 @@
+import re
+
 from django.db import transaction
 from rest_framework import status
 from rest_framework.decorators import action
@@ -17,6 +19,9 @@ from .serializers import AttendanceSerializer
 from .services import CheckInRefused, check_in
 
 Role = GymMembership.Role
+
+# A member pass: "GM-" plus 24 hex characters (the "GM-" may be dropped by a scanner).
+QR_SHAPE = re.compile(r"^(GM-)?[0-9a-f]{24}$", re.IGNORECASE)
 
 
 class AttendanceViewSet(TenantModelViewSet):
@@ -85,21 +90,33 @@ class AttendanceViewSet(TenantModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="scan")
     def scan(self, request):
-        """Check in by QR / barcode token. The member is looked up in THIS gym only."""
-        token = str(request.data.get("token", "")).strip()
-        if token[:3].upper() == "GM-":
-            token = token[3:]
-        member = (
-            Member.objects.filter(gym=request.gym, qr_token=token.lower()).first()
-            if token
-            else None
-        )
+        """Check in by a scanned code. The member is looked up in THIS gym only.
+
+        A member pass (QR / barcode) is always accepted. Anything else is treated
+        as an RFID card number, and only when the owner has switched card
+        check-in on in Settings.
+        """
+        raw = str(request.data.get("token", "")).strip()
+        member = None
+        method = Attendance.Method.QR
+        if raw and (QR_SHAPE.match(raw) or raw[:3].upper() == "GM-"):
+            token = raw[3:] if raw[:3].upper() == "GM-" else raw
+            member = Member.objects.filter(gym=request.gym, qr_token=token.lower()).first()
+        elif raw:
+            if not request.gym.card_checkin_enabled:
+                raise CheckInRefused(
+                    "card_mode_off",
+                    "Card check-in is switched off. The owner can turn it on in Settings.",
+                    status_code=403,
+                )
+            method = Attendance.Method.CARD
+            member = Member.objects.filter(gym=request.gym, card_number=raw.upper()).first()
         if member is None:
             raise CheckInRefused("unknown_pass", "This pass is not recognised.", status_code=404)
 
         member_data = MemberSerializer(member, context={"request": request}).data
         try:
-            data = self._record(request, member, False, Attendance.Method.QR)
+            data = self._record(request, member, False, method)
         except CheckInRefused as refusal:
             body = dict(refusal.detail)
             body["member"] = member_data

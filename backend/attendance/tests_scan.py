@@ -83,7 +83,7 @@ class ScanCheckInTests(TestCase):
         self.make_sub(self.member, start_offset=-60)
         response = self.scan(self.member.qr_token)
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json()["code"], "no_active_subscription")
+        self.assertEqual(response.json()["code"], "plan_expired")
         self.assertEqual(response.json()["member"]["id"], self.member.id)
         self.assertEqual(Attendance.objects.count(), 0)
 

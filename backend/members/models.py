@@ -2,6 +2,7 @@ import secrets
 
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 
 from gyms.tenancy import TenantOwnedModel
 
@@ -29,9 +30,10 @@ class Member(TenantOwnedModel):
     # Members are deactivated, never deleted, so their history survives.
     is_active = models.BooleanField(default=True)
     cp_balance = models.IntegerField(default=0)  # cached total of the CP ledger
-       # Secret scan code for the QR / barcode pass. Random and unique; never sent in lists. / barcode pass. Step 1 of 3: nullable for now;
-    # the next steps give every existing member a token, then make it required and unique.
+    # Secret scan code for the QR / barcode pass. Random and unique; never sent in lists.
     qr_token = models.CharField(max_length=32, unique=True, default=generate_qr_token, editable=False)
+    # Number printed or stored on an RFID card or tag. Empty means no card.
+    card_number = models.CharField(max_length=20, null=True, blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
@@ -48,7 +50,14 @@ class Member(TenantOwnedModel):
             models.UniqueConstraint(
                 fields=["gym", "phone"], name="unique_member_phone_per_gym"
             ),
+            # A card belongs to one member per gym (members without a card are ignored).
+            models.UniqueConstraint(
+                fields=["gym", "card_number"],
+                condition=Q(card_number__isnull=False),
+                name="unique_member_card_per_gym",
+            ),
         ]
 
     def __str__(self):
         return f"{self.full_name} ({self.gym.name})"
+from attendance.models import Attendance  # noqa: F401,E402    

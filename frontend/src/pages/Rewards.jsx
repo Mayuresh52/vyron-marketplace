@@ -3,6 +3,8 @@ import { Plus, X } from "lucide-react";
 import { api, errorText } from "../api";
 import Field from "../components/Field";
 import { formatMoney } from "../format";
+import RewardsInsights from "../components/RewardsInsights";
+import RewardsLeaderboard from "../components/RewardsLeaderboard";
 
 const asList = (data) => (Array.isArray(data) ? data : data?.results || []);
 
@@ -174,17 +176,8 @@ function Message({ msg, card }) {
   );
 }
 
-function Kpi({ label, value, hint }) {
-  return (
-    <div className="rounded-2xl bg-slate-800/50 p-5">
-      <p className="text-sm text-slate-400">{label}</p>
-      <p className="mt-1 text-3xl font-bold text-slate-100">{value}</p>
-      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
-    </div>
-  );
-}
-
 export default function Rewards() {
+  const [activeTab, setActiveTab] = useState("leaderboard");
   const [form, setForm] = useState(null);
   const [saved, setSaved] = useState(null); // what the server has
   const [status, setStatus] = useState(null); // promo state worked out by the server
@@ -461,8 +454,25 @@ export default function Rewards() {
 
   const promoOn = status && status.activeNow;
 
+  const sections = [
+    { id: "leaderboard", label: "Leaderboard & Ranks" },
+    {
+      id: "earning",
+      label: "Earning Rules & Boosts",
+      badge: promoOn ? "Boost Live" : null,
+      badgeTone: "bg-emerald-500/20 text-emerald-400",
+    },
+    {
+      id: "coupons",
+      label: "Coupon Rules",
+      badge: tiers ? String(tiers.length) : null,
+      badgeTone: "bg-slate-800 text-slate-300",
+    },
+  ];
+
   return (
     <div className="space-y-6">
+      {/* Page Header */}
       <div>
         <h1 className="text-2xl font-bold text-emerald-400">CP Rewards</h1>
         <p className="mt-1 text-sm text-slate-400">
@@ -471,236 +481,269 @@ export default function Rewards() {
         </p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Kpi
-          label="Total CP issued"
-          value={stats ? stats.total_cp_issued.toLocaleString("en-IN") : "..."}
-          hint="Check-ins and plan bonuses, after reversals"
-        />
-        <Kpi
-          label="Coupons redeemed"
-          value={stats ? stats.coupons_redeemed.toLocaleString("en-IN") : "..."}
-          hint="Renewals that used a coupon"
-        />
-        <Kpi
-          label="Members near reward"
-          value={stats ? stats.members_near_reward.toLocaleString("en-IN") : "..."}
-          hint={
-            stats && stats.lowest_coupon_cp
-              ? `Between ${stats.near_reward_from_cp} and ${stats.lowest_coupon_cp - 1} CP`
-              : "Add a coupon to see this"
-          }
-        />
+      {/* Pinned Top KPI Summary */}
+      <RewardsInsights stats={stats} />
+
+      {/* Section Sub-Navigation Tabs */}
+      <div className="flex flex-wrap items-center gap-6 border-b border-slate-800">
+        {sections.map((tab) => {
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setMsg(null);
+                setActiveTab(tab.id);
+              }}
+              className={`flex items-center gap-2 border-b-2 pb-3 text-sm font-medium transition-colors ${
+                isActive
+                  ? "border-emerald-500 text-emerald-400"
+                  : "border-transparent text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              {tab.label}
+              {tab.badge && (
+                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${tab.badgeTone}`}>
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-5">
-        {/* Card 1: standard check-in CP (narrow) */}
-        <form onSubmit={saveBase} className="space-y-4 rounded-2xl bg-slate-800/50 p-5 lg:col-span-2">
-          <div>
-            <h2 className="text-lg font-semibold">Standard check-in CP</h2>
-            <p className="text-sm text-slate-400">What a member earns for each daily check-in.</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Switch
-              label="Enable CP Rewards"
-              checked={form.is_enabled}
-              onChange={(v) => setForm((f) => ({ ...f, is_enabled: v }))}
-            />
-            <span className="text-sm text-slate-300">Enable CP Rewards</span>
-          </div>
-          {!form.is_enabled && (
-            <p className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-400">
-              CP Rewards are switched off: no CP are earned and coupons cannot be used.
-            </p>
-          )}
-          <div className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
-            Award
-            <input
-              type="number"
-              min="0"
-              max="10000"
-              step="1"
-              aria-label="CP per daily check-in"
-              value={form.base}
-              onChange={set("base")}
-              className={`${input} w-24`}
-            />
-            CP per daily check-in (max 1 per day)
-          </div>
-          <p className="text-xs text-slate-500">CP do not expire for now.</p>
-          <div className="flex flex-wrap items-center gap-3">
-            <button type="submit" disabled={busy === "base" || !isDirty(BASE_KEYS)} className={saveButton}>
-              {busy === "base" ? "Saving..." : "Save"}
-            </button>
-            <Message msg={msg} card="base" />
-          </div>
-        </form>
+      {/* SECTION 1: Member Rankings & Leaderboard */}
+      {activeTab === "leaderboard" && <RewardsLeaderboard />}
 
-        {/* Card 2: festival boost (wide) */}
-        <form onSubmit={savePromo} className="space-y-4 rounded-2xl bg-slate-800/50 p-5 lg:col-span-3">
+      {/* SECTION 2: Point Earning Rules & Festival Boosts */}
+      {activeTab === "earning" && (
+        <div className="space-y-4">
+          <div className="grid gap-4 lg:grid-cols-5">
+            {/* Card 1: standard check-in CP (narrow) */}
+            <form onSubmit={saveBase} className="space-y-4 rounded-2xl bg-slate-800/50 p-5 lg:col-span-2">
+              <div>
+                <h2 className="text-lg font-semibold">Standard check-in CP</h2>
+                <p className="text-sm text-slate-400">What a member earns for each daily check-in.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Switch
+                  label="Enable CP Rewards"
+                  checked={form.is_enabled}
+                  onChange={(v) => setForm((f) => ({ ...f, is_enabled: v }))}
+                />
+                <span className="text-sm text-slate-300">Enable CP Rewards</span>
+              </div>
+              {!form.is_enabled && (
+                <p className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-400">
+                  CP Rewards are switched off: no CP are earned and coupons cannot be used.
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+                Award
+                <input
+                  type="number"
+                  min="0"
+                  max="10000"
+                  step="1"
+                  aria-label="CP per daily check-in"
+                  value={form.base}
+                  onChange={set("base")}
+                  className={`${input} w-24`}
+                />
+                CP per daily check-in (max 1 per day)
+              </div>
+              <p className="text-xs text-slate-500">CP do not expire for now.</p>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="submit"
+                  disabled={busy === "base" || !isDirty(BASE_KEYS)}
+                  className={saveButton}
+                >
+                  {busy === "base" ? "Saving..." : "Save"}
+                </button>
+                <Message msg={msg} card="base" />
+              </div>
+            </form>
+
+            {/* Card 2: festival boost (wide) */}
+            <form onSubmit={savePromo} className="space-y-4 rounded-2xl bg-slate-800/50 p-5 lg:col-span-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold">Festival / special offer boost</h2>
+                  <p className="text-sm text-slate-400">
+                    Give more CP per check-in for a while, for example during Diwali.
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                      promoOn ? "bg-emerald-500/20 text-emerald-400" : "bg-slate-700 text-slate-400"
+                    }`}
+                  >
+                    {promoOn ? `Active Now (+${status.cpToday} CP/visit)` : "Inactive"}
+                  </span>
+                  <Switch
+                    label="Festival boost"
+                    checked={form.promo_is_active}
+                    onChange={(v) => setForm((f) => ({ ...f, promo_is_active: v }))}
+                  />
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field
+                  label="Campaign name"
+                  placeholder="e.g. Diwali Special"
+                  maxLength={60}
+                  value={form.promo_title}
+                  onChange={set("promo_title")}
+                />
+                <Field
+                  label="CP per check-in during the offer"
+                  type="number"
+                  min="0"
+                  max="10000"
+                  step="1"
+                  placeholder="e.g. 15"
+                  value={form.promo_cp}
+                  onChange={set("promo_cp")}
+                />
+                <DateField label="From (optional)" value={form.promo_start} onChange={set("promo_start")} />
+                <DateField
+                  label="Until, inclusive (optional)"
+                  value={form.promo_end}
+                  onChange={set("promo_end")}
+                />
+              </div>
+              <p className="text-xs text-slate-500">
+                With no dates the boost stays on until you switch it off. With dates it turns itself off
+                after the last day. Instead of the standard {saved.base} CP, members get the boost CP.
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="submit"
+                  disabled={busy === "promo" || !isDirty(PROMO_KEYS)}
+                  className={saveButton}
+                >
+                  {busy === "promo" ? "Saving..." : "Save"}
+                </button>
+                <Message msg={msg} card="promo" />
+              </div>
+            </form>
+          </div>
+
+          {/* Live preview: uses the numbers typed above, even before saving */}
+          <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
+            <span className="font-semibold">Preview:</span> {previewText()}
+          </p>
+        </div>
+      )}
+
+      {/* SECTION 3: Coupon Rules */}
+      {activeTab === "coupons" && (
+        <div className="space-y-4 rounded-2xl bg-slate-800/50 p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold">Festival / special offer boost</h2>
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="rounded-lg bg-emerald-500/20 px-3 py-1.5 font-medium text-emerald-400">
+                  Renewal coupons
+                </span>
+                <button
+                  type="button"
+                  disabled
+                  title="Spend CP on supplements and merchandise. Coming later."
+                  className="flex cursor-not-allowed items-center gap-2 rounded-lg px-3 py-1.5 text-slate-500"
+                >
+                  Store vouchers
+                  <span className="rounded-full bg-slate-700 px-2 py-0.5 text-xs text-slate-400">
+                    Coming soon
+                  </span>
+                </button>
+              </div>
               <p className="text-sm text-slate-400">
-                Give more CP per check-in for a while, for example during Diwali.
+                When a member has enough CP, the receptionist can apply a coupon at renewal.
               </p>
             </div>
-            <div className="flex items-center gap-3">
-              <span
-                className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                  promoOn ? "bg-emerald-500/20 text-emerald-400" : "bg-slate-700 text-slate-400"
-                }`}
-              >
-                {promoOn ? `Active Now (+${status.cpToday} CP/visit)` : "Inactive"}
-              </span>
-              <Switch
-                label="Festival boost"
-                checked={form.promo_is_active}
-                onChange={(v) => setForm((f) => ({ ...f, promo_is_active: v }))}
-              />
-            </div>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field
-              label="Campaign name"
-              placeholder="e.g. Diwali Special"
-              maxLength={60}
-              value={form.promo_title}
-              onChange={set("promo_title")}
-            />
-            <Field
-              label="CP per check-in during the offer"
-              type="number"
-              min="0"
-              max="10000"
-              step="1"
-              placeholder="e.g. 15"
-              value={form.promo_cp}
-              onChange={set("promo_cp")}
-            />
-            <DateField label="From (optional)" value={form.promo_start} onChange={set("promo_start")} />
-            <DateField label="Until, inclusive (optional)" value={form.promo_end} onChange={set("promo_end")} />
-          </div>
-          <p className="text-xs text-slate-500">
-            With no dates the boost stays on until you switch it off. With dates it turns itself off
-            after the last day. Instead of the standard {saved.base} CP, members get the boost CP.
-          </p>
-          <div className="flex flex-wrap items-center gap-3">
-            <button type="submit" disabled={busy === "promo" || !isDirty(PROMO_KEYS)} className={saveButton}>
-              {busy === "promo" ? "Saving..." : "Save"}
+            <button
+              type="button"
+              onClick={openNewTier}
+              className="flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-emerald-400"
+            >
+              <Plus size={16} />
+              New coupon
             </button>
-            <Message msg={msg} card="promo" />
           </div>
-        </form>
-      </div>
 
-      {/* Live preview: uses the numbers typed above, even before saving */}
-      <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
-        <span className="font-semibold">Preview:</span> {previewText()}
-      </p>
-
-      {/* Card 3: coupon rules */}
-      <div className="space-y-4 rounded-2xl bg-slate-800/50 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="rounded-lg bg-emerald-500/20 px-3 py-1.5 font-medium text-emerald-400">
-                Renewal coupons
-              </span>
-              <button
-                type="button"
-                disabled
-                title="Spend CP on supplements and merchandise. Coming later."
-                className="flex cursor-not-allowed items-center gap-2 rounded-lg px-3 py-1.5 text-slate-500"
-              >
-                Store vouchers
-                <span className="rounded-full bg-slate-700 px-2 py-0.5 text-xs text-slate-400">
-                  Coming soon
-                </span>
-              </button>
+          {unusedPresets.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-slate-500">Quick start:</span>
+              {unusedPresets.map((preset) => (
+                <button
+                  key={preset.name}
+                  type="button"
+                  onClick={() => addPreset(preset)}
+                  disabled={busy === "tier" || tiers === null}
+                  className="rounded-full border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:border-emerald-500 hover:text-emerald-400 disabled:opacity-50"
+                >
+                  + {preset.name}
+                </button>
+              ))}
             </div>
+          )}
+
+          <Message msg={msg} card="tier" />
+
+          {tiers === null ? (
+            <div className="skeleton h-24" />
+          ) : tiers.length === 0 ? (
             <p className="text-sm text-slate-400">
-              When a member has enough CP, the receptionist can apply a coupon at renewal.
+              No coupons yet. Pick a quick start above or click New coupon.
             </p>
-          </div>
-          <button
-            type="button"
-            onClick={openNewTier}
-            className="flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-emerald-400"
-          >
-            <Plus size={16} />
-            New coupon
-          </button>
+          ) : (
+            <ul className="space-y-3">
+              {tiers.map((tier) => (
+                <li
+                  key={tier.id}
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 p-4 ${
+                    tier.is_active ? "" : "opacity-60"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium text-slate-100">
+                      {tier.name}
+                      {!tier.is_active && (
+                        <span className="ml-2 rounded-full bg-slate-700 px-2 py-0.5 text-xs text-slate-400">
+                          Inactive
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-sm text-slate-400">{tierSentence(tier)}</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openEditTier(tier)}
+                      className="rounded-lg border border-slate-600 px-3 py-1.5 text-sm hover:bg-slate-800"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleTier(tier)}
+                      disabled={busy === "tier"}
+                      className="rounded-lg border border-slate-600 px-3 py-1.5 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                    >
+                      {tier.is_active ? "Deactivate" : "Activate"}
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
+      )}
 
-        {unusedPresets.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-slate-500">Quick start:</span>
-            {unusedPresets.map((preset) => (
-              <button
-                key={preset.name}
-                type="button"
-                onClick={() => addPreset(preset)}
-                disabled={busy === "tier" || tiers === null}
-                className="rounded-full border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:border-emerald-500 hover:text-emerald-400 disabled:opacity-50"
-              >
-                + {preset.name}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <Message msg={msg} card="tier" />
-
-        {tiers === null ? (
-          <div className="skeleton h-24" />
-        ) : tiers.length === 0 ? (
-          <p className="text-sm text-slate-400">
-            No coupons yet. Pick a quick start above or click New coupon.
-          </p>
-        ) : (
-          <ul className="space-y-3">
-            {tiers.map((tier) => (
-              <li
-                key={tier.id}
-                className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700 p-4 ${
-                  tier.is_active ? "" : "opacity-60"
-                }`}
-              >
-                <div className="min-w-0">
-                  <p className="font-medium text-slate-100">
-                    {tier.name}
-                    {!tier.is_active && (
-                      <span className="ml-2 rounded-full bg-slate-700 px-2 py-0.5 text-xs text-slate-400">
-                        Inactive
-                      </span>
-                    )}
-                  </p>
-                  <p className="text-sm text-slate-400">{tierSentence(tier)}</p>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openEditTier(tier)}
-                    className="rounded-lg border border-slate-600 px-3 py-1.5 text-sm hover:bg-slate-800"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => toggleTier(tier)}
-                    disabled={busy === "tier"}
-                    className="rounded-lg border border-slate-600 px-3 py-1.5 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-50"
-                  >
-                    {tier.is_active ? "Deactivate" : "Activate"}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
+      {/* Coupon Modal (accessible from Coupon Rules tab) */}
       {tierForm && (
         <Modal title={tierForm.id ? "Edit coupon" : "New coupon"} onClose={() => setTierForm(null)}>
           <form onSubmit={saveTier} className="space-y-4">

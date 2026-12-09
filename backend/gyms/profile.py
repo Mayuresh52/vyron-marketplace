@@ -28,7 +28,7 @@ class GymProfileSerializer(serializers.ModelSerializer):
             "name", "address", "city", "state",
             "contact_phone", "gst_number", "gst_rate", "timings",
             "wa_templates", "expiring_days", "grace_days", "block_on_dues",
-            "role_permissions",
+            "role_permissions", "card_checkin_enabled",
             "auto_wa_enabled", "auto_wa_expired", "auto_wa_test_mode",            
             "code",
         ]

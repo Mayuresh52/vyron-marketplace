@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal
 
 from gyms.access import role_has
@@ -7,6 +8,8 @@ from rest_framework import serializers
 
 from .models import Member
 from .phone import PHONE_PATTERN, clean_phone
+
+CARD_PATTERN = re.compile(r"^[A-Z0-9]{1,20}$")
 
 
 class MemberSerializer(serializers.ModelSerializer):
@@ -28,6 +31,7 @@ class MemberSerializer(serializers.ModelSerializer):
             "current_subscription",
             "pending_due",
             "cp_balance",
+            "card_number",
             "is_active",
             "created_at",
         ]
@@ -85,7 +89,27 @@ class MemberSerializer(serializers.ModelSerializer):
             )
         return cleaned
 
+    def validate_card_number(self, value):
+        """Empty means 'no card'. Otherwise letters and digits, unique inside this gym."""
+        value = (value or "").strip().upper()
+        if not value:
+            return None
+        if not CARD_PATTERN.match(value):
+            raise serializers.ValidationError(
+                "A card number has letters and digits only, up to 20 characters."
+            )
+        existing = Member.objects.filter(gym=self.context["request"].gym, card_number=value)
+        if self.instance:
+            existing = existing.exclude(pk=self.instance.pk)
+        taken = existing.first()
+        if taken:
+            raise serializers.ValidationError(
+                f"This card is already assigned to {taken.full_name}."
+            )
+        return value
+
     def validate_date_of_birth(self, value):
         if value and value > gym_today(self.context["request"].gym):
             raise serializers.ValidationError("Date of birth cannot be in the future.")
         return value
+from attendance.serializers import AttendanceSerializer  # noqa: F401,E402    

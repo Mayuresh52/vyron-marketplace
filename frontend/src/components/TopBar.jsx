@@ -5,6 +5,7 @@ import {
   Bell,
   ChevronDown,
   Dumbbell,
+  Gift,  
   Hourglass,
   KeyRound,
   LogOut,
@@ -23,6 +24,7 @@ const KIND = {
   expiring: { icon: Hourglass, tone: "bg-violet-500/15 text-violet-400" },
   payment: { icon: Wallet, tone: "bg-emerald-500/15 text-emerald-400" },
   new_member: { icon: UserPlus, tone: "bg-amber-500/15 text-amber-400" },
+  reward: { icon: Gift, tone: "bg-yellow-500/15 text-yellow-400" },  
 };
 
 const METHOD = { cash: "Cash", upi: "UPI", bank_transfer: "Bank transfer" };

@@ -512,18 +512,19 @@ function Alerts({ title, rows, empty, badge, badgeTone, sub, message }) {
 }
 
 const QUICK_ACTIONS = [
-  { to: "/checkin", icon: ScanLine, tone: "emerald", title: "Check in member", hint: "Record gym attendance" },
-  { to: "/members/new", icon: UserPlus, tone: "blue", title: "Add member", hint: "Register a new member" },
-  { to: "/members", icon: Wallet, tone: "amber", title: "Record payment", hint: "Open a member, then add a payment" },
-  { to: "/members", icon: RefreshCw, tone: "violet", title: "Renew membership", hint: "Open a member, then renew their plan" },
+  { perm: "check_in", to: "/checkin", icon: ScanLine, tone: "emerald", title: "Check in member", hint: "Record gym attendance" },
+  { perm: "add_members", to: "/members/new", icon: UserPlus, tone: "blue", title: "Add member", hint: "Register a new member" },
+  { perm: "collect_payments", to: "/members", icon: Wallet, tone: "amber", title: "Record payment", hint: "Open a member, then add a payment" },
+  { perm: "add_members", to: "/members", icon: RefreshCw, tone: "violet", title: "Renew membership", hint: "Open a member, then renew their plan" },
 ];
 
 function QuickActions() {
+  const { can } = useAuth();
   return (
     <section className="bg-slate-800/50 flex flex-col p-5">
       <h2 className="text-sm text-slate-400">Quick actions</h2>
       <ul className="mt-3 flex flex-1 flex-col gap-2.5">
-        {QUICK_ACTIONS.map((a) => (
+        {QUICK_ACTIONS.filter((a) => can(a.perm)).map((a) => (
           <li key={a.title} className="flex-1">
             <Link
               to={a.to}

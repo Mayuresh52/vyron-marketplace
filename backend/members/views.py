@@ -170,7 +170,7 @@ class MemberViewSet(TenantModelViewSet):
             return queryset.order_by(
                 "-due_total" if wanted == "-dues" else "due_total", "full_name"
             )
-        return queryset
+        return queryset.order_by("full_name", "id")
 
     def perform_create(self, serializer):
         serializer.save(gym=self.request.gym, created_by=self.request.user)

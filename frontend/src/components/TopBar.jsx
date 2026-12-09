@@ -230,7 +230,7 @@ function ProfileMenu() {
 }
 
 export default function TopBar() {
-  const { session } = useAuth();
+  const { session, can } = useAuth();
   const { user, gym, role } = session;
   const showBell = role === "owner" || role === "receptionist";
 
@@ -244,20 +244,24 @@ export default function TopBar() {
       <div className="ml-auto flex shrink-0 items-center gap-2">
         {showBell && (
           <>
-            <Link
-              to="/checkin"
-              className="hidden shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-700 px-3 py-2 text-sm font-medium text-slate-200 transition-colors duration-150 hover:bg-slate-800 lg:flex"
-            >
-              <ScanLine size={16} />
-              Check-in
-            </Link>
-            <Link
-              to="/members/new"
-              className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-500 px-3 py-2 text-sm font-semibold text-slate-900 transition-colors duration-150 hover:bg-emerald-400"
-            >
-              <Plus size={16} />
-              <span className="hidden sm:inline">Add member</span>
-            </Link>
+            {can("check_in") && (
+              <Link
+                to="/checkin"
+                className="hidden shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-700 px-3 py-2 text-sm font-medium text-slate-200 transition-colors duration-150 hover:bg-slate-800 lg:flex"
+              >
+                <ScanLine size={16} />
+                Check-in
+              </Link>
+            )}
+            {can("add_members") && (
+              <Link
+                to="/members/new"
+                className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-500 px-3 py-2 text-sm font-semibold text-slate-900 transition-colors duration-150 hover:bg-emerald-400"
+              >
+                <Plus size={16} />
+                <span className="hidden sm:inline">Add member</span>
+              </Link>
+            )}
             <span className="mx-1 hidden h-6 w-px bg-slate-700 md:block" />
             <AlertsBell storageKey={`gym-seen-alerts-${user.id ?? user.email}`} />
           </>

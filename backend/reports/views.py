@@ -442,7 +442,7 @@ class DuesReportView(APIView):
     """
 
     permission_classes = [HasGymAccess]
-    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+    read_perm = "view_payments"
 
     def get(self, request):
         gym = request.gym
@@ -542,7 +542,7 @@ class RecentPaymentsView(APIView):
     voided=true|false, limit (default 30), page. ?export=csv is owner only."""
 
     permission_classes = [HasGymAccess]
-    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+    read_perm = "view_payments"
 
     def get(self, request):
         qp = request.query_params

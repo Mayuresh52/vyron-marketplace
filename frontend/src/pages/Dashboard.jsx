@@ -567,6 +567,7 @@ function DeskOverview({ gymName }) {
   const { can } = useAuth();
   // Here "isOwner" means: may see revenue (the owner, or a role given that switch).
   const isOwner = can("view_revenue");
+  const canDues = can("view_payments");
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
 
@@ -577,7 +578,7 @@ function DeskOverview({ gymName }) {
       api("/reports/attendance/"),
       api(`/reports/renewals/?within_days=${EXPIRING_DAYS}`),
       isOwner ? api("/reports/revenue/") : null,
-      api("/reports/dues/"),
+      canDues ? api("/reports/dues/") : null,
     ])
       .then(([members, attendance, renewals, month, dues]) => {
         if (!cancelled) setData({ members, attendance, renewals, month, dues });
@@ -588,7 +589,7 @@ function DeskOverview({ gymName }) {
     return () => {
       cancelled = true;
     };
-  }, [isOwner]);
+  }, [isOwner, canDues]);
 
   if (error) return <p className="text-sm text-red-400">{error}</p>;
   if (!data) return <Skeletons />;
@@ -601,7 +602,7 @@ function DeskOverview({ gymName }) {
   const checkinsYesterday = attendance.per_day.find((r) => r.date === yesterdayKey)?.count || 0;
 
   const todayItems = [
-    ...(isOwner ? [{ label: "Collected today", value: formatMoney(dues.collected_today), sub: "Voids excluded", tone: "emerald", icon: IndianRupee }] : []),
+    ...(isOwner && dues ? [{ label: "Collected today", value: formatMoney(dues.collected_today), sub: "Voids excluded", tone: "emerald", icon: IndianRupee }] : []),
     { label: "Check-ins", value: attendance.today_count, sub: `${checkinsYesterday} yesterday`, to: "/lists/checkins", tone: "sky", icon: QrCode },
     { label: "Plans ending today", value: endsToday, to: "/lists/expiring?min_days=0&max_days=0", sub: "Ending before midnight", tone: "amber", icon: Clock, action: true },
     { label: "Expired yesterday", value: expiredYesterday, to: "/lists/expired?ended_days_ago=1", sub: "Follow up today", tone: "rose", icon: AlertCircle, action: true },
@@ -612,7 +613,7 @@ function DeskOverview({ gymName }) {
     <div className="space-y-6">
       <TodayStrip items={todayItems} />
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
+      <div className={`grid grid-cols-2 gap-4 lg:grid-cols-3 ${dues ? "xl:grid-cols-6" : "xl:grid-cols-5"}`}>
         <Stat
           
           to={`/lists/inactive?absent_days=${attendance.absent_days}`}
@@ -654,22 +655,24 @@ function DeskOverview({ gymName }) {
           value={members.new_this_month}
           hint="Joined this month"
         />
-        <Stat
-          to="/payments"
-          icon={Banknote}
-          tone="rose"
-          label="Pending dues"
-          value={formatCompactMoney(dues.total_due)}
-          valueTitle={formatMoney(dues.total_due)}
-          hint={`${dues.count} ${dues.count === 1 ? "member owes" : "members owe"} money`}
-        />
+        {dues && (
+          <Stat
+            to="/payments"
+            icon={Banknote}
+            tone="rose"
+            label="Pending dues"
+            value={formatCompactMoney(dues.total_due)}
+            valueTitle={formatMoney(dues.total_due)}
+            hint={`${dues.count} ${dues.count === 1 ? "member owes" : "members owe"} money`}
+          />
+        )}
       </div>
 
 
 
 
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className={`grid gap-4 ${isOwner ? "lg:grid-cols-2" : ""}`}>
         {isOwner && (
           <section className="bg-slate-800/50 p-5">
             <h2 className="text-sm text-slate-400">Revenue this month</h2>
@@ -715,7 +718,8 @@ function DeskOverview({ gymName }) {
         <QuickActions />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className={`grid gap-4 ${dues ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}>
+        {dues && (
         <Alerts
           title="Pending dues"
           rows={dues.results}
@@ -727,6 +731,7 @@ function DeskOverview({ gymName }) {
             `Hi ${r.full_name}, a balance of ${formatMoney(r.due)} is pending for your ${r.plan_name} membership at ${gymName}. Please clear it at the front desk. Thank you!`
           }
         />
+        )}
         <Alerts
           title="Recently expired"
           rows={renewals.recently_expired}

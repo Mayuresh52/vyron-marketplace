@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from gyms.access import role_has
 from gyms.timeutils import gym_today
 
 from rest_framework import serializers
@@ -33,9 +34,11 @@ class MemberSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at", "cp_balance"]
 
     def get_pending_due(self, obj):
-        """Same rule as the Payments page. Never sent to trainers."""
-        membership = getattr(self.context["request"], "membership", None)
-        if membership is None or membership.role == "trainer":
+        """Same rule as the Payments page. Sent only when the role has the
+        "view_payments" switch (owner always has it)."""
+        request = self.context["request"]
+        membership = getattr(request, "membership", None)
+        if membership is None or not role_has(request.gym, membership.role, "view_payments"):
             return None
         total = Decimal("0.00")
         for sub in obj.subscriptions.all():

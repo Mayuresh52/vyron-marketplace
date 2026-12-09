@@ -45,7 +45,7 @@ class MemberViewSet(TenantModelViewSet):
 
     # Trainers can view members but cannot modify them.
     read_roles = (Role.OWNER, Role.RECEPTIONIST, Role.TRAINER)
-    write_roles = (Role.OWNER, Role.RECEPTIONIST)
+    
     # Also needs the owner's "Add and renew members" switch (create, edit, register, renew).
     write_perm = "add_members"
 

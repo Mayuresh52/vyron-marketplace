@@ -6,6 +6,7 @@ from django.test import TestCase
 from accounts.models import User
 from attendance.views import AttendanceViewSet
 from members.serializers import MemberSerializer
+from members.views import MemberViewSet
 from memberships.views import MembershipPlanViewSet, SubscriptionViewSet
 from payments.views import PaymentViewSet
 from reports.views import DuesReportView, RecentPaymentsView
@@ -111,3 +112,14 @@ class SwitchCheckTests(TestCase):
         self.give("receptionist", view_payments=False)
         self.assertIsNone(due("receptionist"))
         self.assertEqual(due("owner"), Decimal("0.00"))
+
+    def test_trainer_can_add_members_only_when_granted(self):
+        self.assertEqual(MemberViewSet.write_perm, "add_members")
+        self.assertIsNone(getattr(MemberViewSet, "write_roles", None))
+        write = dict(write_perm="add_members", method="POST")
+        self.assertFalse(self.allowed("trainer", **write))
+        self.give("trainer", add_members=True)
+        self.assertTrue(self.allowed("trainer", **write))
+        self.assertTrue(self.allowed("receptionist", **write))
+        self.give("receptionist", add_members=False)
+        self.assertFalse(self.allowed("receptionist", **write))        

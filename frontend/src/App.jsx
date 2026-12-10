@@ -23,6 +23,7 @@ import Statistics from "./pages/Statistics";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import ChangePassword from "./pages/ChangePassword";
+import LandingPage from "./pages/LandingPage";
 
 const FRONT_DESK = ["owner", "receptionist"];
 const MEMBER_READ = ["owner", "receptionist", "trainer"];
@@ -34,6 +35,15 @@ function RequireAuth({ children }) {
   if (!session) return <Navigate to="/login" replace />;
 
   return children;
+}
+
+function HomeGate() {
+  const { session, loading } = useAuth();
+
+  if (loading) return <p className="p-8 text-slate-400">Loading...</p>;
+  if (!session) return <LandingPage />;
+
+  return <Layout />;
 }
 
 function RequireRole({ roles, children }) {
@@ -78,10 +88,12 @@ export default function App() {
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
 
-      <Route
-        path="/staff/accept-invitation"
-        element={<AcceptInvitation />}
-      />
+      <Route path="/staff/accept-invitation" element={<AcceptInvitation />} />
+
+      {/* Public root shows VYRON Landing Page; authenticated root renders Layout + Dashboard */}
+      <Route element={<HomeGate />}>
+        <Route path="/" element={<Dashboard />} />
+      </Route>
 
       <Route
         element={
@@ -90,69 +102,127 @@ export default function App() {
           </RequireAuth>
         }
       >
-        <Route path="/" element={<Dashboard />} />
-<Route path="/change-password" element={<ChangePassword />} />
-        <Route path="/statistics" element={<RequirePerm perms={["view_revenue"]}><Statistics /></RequirePerm>} />
+        <Route path="/change-password" element={<ChangePassword />} />
+        <Route
+          path="/statistics"
+          element={
+            <RequirePerm perms={["view_revenue"]}>
+              <Statistics />
+            </RequirePerm>
+          }
+        />
 
         <Route
           path="/checkin"
-          element={<RequirePerm perms={["check_in"]}><CheckIn /></RequirePerm>}
+          element={
+            <RequirePerm perms={["check_in"]}>
+              <CheckIn />
+            </RequirePerm>
+          }
         />
 
         <Route
           path="/members"
-          element={<MemberRead><Members /></MemberRead>}
+          element={
+            <MemberRead>
+              <Members />
+            </MemberRead>
+          }
         />
 
         <Route
           path="/members/new"
-          element={<RequirePerm perms={["add_members"]}><NewMember /></RequirePerm>}
+          element={
+            <RequirePerm perms={["add_members"]}>
+              <NewMember />
+            </RequirePerm>
+          }
         />
 
         <Route
           path="/members/:id"
-          element={<MemberRead><MemberDetail /></MemberRead>}
+          element={
+            <MemberRead>
+              <MemberDetail />
+            </MemberRead>
+          }
         />
 
         <Route
           path="/plans"
-          element={<RequirePerm perms={["manage_plans", "add_members", "collect_payments"]}><Plans /></RequirePerm>}
+          element={
+            <RequirePerm perms={["manage_plans", "add_members", "collect_payments"]}>
+              <Plans />
+            </RequirePerm>
+          }
         />
         <Route
           path="/plans/:id"
-          element={<RequirePerm perms={["manage_plans", "add_members", "collect_payments"]}><PlanDetail /></RequirePerm>}
+          element={
+            <RequirePerm perms={["manage_plans", "add_members", "collect_payments"]}>
+              <PlanDetail />
+            </RequirePerm>
+          }
         />
         <Route
           path="/payments"
-          element={<RequirePerm perms={["view_payments"]}><Payments /></RequirePerm>}
+          element={
+            <RequirePerm perms={["view_payments"]}>
+              <Payments />
+            </RequirePerm>
+          }
         />
         <Route
           path="/lists/:group"
-          element={<FrontDesk><MemberList /></FrontDesk>}
+          element={
+            <FrontDesk>
+              <MemberList />
+            </FrontDesk>
+          }
         />
         <Route
           path="/workouts"
-          element={<MemberRead><Workouts /></MemberRead>}
+          element={
+            <MemberRead>
+              <Workouts />
+            </MemberRead>
+          }
         />
 
         <Route
           path="/import"
-          element={<OwnerOnly><Import /></OwnerOnly>}
+          element={
+            <OwnerOnly>
+              <Import />
+            </OwnerOnly>
+          }
         />
 
         <Route
           path="/rewards"
-          element={<OwnerOnly><Rewards /></OwnerOnly>}
+          element={
+            <OwnerOnly>
+              <Rewards />
+            </OwnerOnly>
+          }
         />
 
         <Route
           path="/staff"
-          element={<OwnerOnly><Staff /></OwnerOnly>}
+          element={
+            <OwnerOnly>
+              <Staff />
+            </OwnerOnly>
+          }
         />
 
         <Route
           path="/settings"
-          element={<OwnerOnly><Settings /></OwnerOnly>}
+          element={
+            <OwnerOnly>
+              <Settings />
+            </OwnerOnly>
+          }
         />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

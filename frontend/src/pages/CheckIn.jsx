@@ -20,6 +20,7 @@ import { whatsappLink } from "../whatsapp";
 import CameraScanner from "../components/CameraScanner";
 import useScannerFocus from "../components/useScannerFocus";
 import CardModeToggle from "../components/CardModeToggle";
+import CheckInHistory from "../components/CheckInHistory";
 
 const CARD = {
   ok: { box: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300", Icon: CircleCheck },
@@ -639,6 +640,8 @@ placeholder={cardMode ? "Tap a card on the reader" : kiosk ? "Type your name or 
           </ul>
         )}
       </section>
+
+      {!kiosk && <CheckInHistory />}
     </div>
   );
 

@@ -13,6 +13,7 @@ import EmailReceiptButton from "../components/EmailReceiptButton";
 import MemberPassButton from "../components/MemberPassButton";
 import MemberCardBox from "../components/MemberCardBox";
 import MemberRank from "../components/MemberRank";
+import MemberActivity from "../components/MemberActivity";
 
 const METHOD_LABEL = { cash: "Cash", upi: "UPI", bank_transfer: "Bank transfer" };
 
@@ -603,6 +604,7 @@ export default function MemberDetail() {
         </span>
       </header>
 {canDesk && <MemberRank key={reload} memberId={member.id} />}
+<MemberActivity memberId={member.id} />
 {canDesk && <MemberPassButton member={member} />}
       {can("add_members") && <MemberCardBox member={member} onChange={() => setReload((n) => n + 1)} />}  
       {notice && <p className="rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-400">{notice}</p>}

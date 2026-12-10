@@ -7,13 +7,15 @@ import { formatDate, formatMoney } from "../format";
 import { whatsappLink } from "../whatsapp";
 
 const FILTERS = [
-  { key: "all", label: "All", params: { is_active: "true" } },
-  { key: "active", label: "Active plan", params: { is_active: "true", status: "active" } },
-  { key: "expiring", label: "Expiring soon", params: { is_active: "true", status: "expiring" } },
-  { key: "expired", label: "Expired", params: { is_active: "true", status: "expired" } },
-  { key: "dues", label: "Has dues", params: { is_active: "true", has_dues: "true" }, deskOnly: true },
-  { key: "no_plan", label: "No plan", params: { is_active: "true", status: "no_plan" } },
-  { key: "deactivated", label: "Deactivated", params: { is_active: "false" } },
+  { key: "all", label: "All", emoji: "👥", params: { is_active: "true" } },
+  { key: "active", label: "Active plan", emoji: "✅", params: { is_active: "true", status: "active" } },
+  { key: "upcoming", label: "Upcoming", emoji: "🗓️", params: { is_active: "true", status: "upcoming" } },
+  { key: "expiring", label: "Expiring soon", emoji: "⏳", params: { is_active: "true", status: "expiring" } },
+  { key: "expired", label: "Expired", emoji: "⛔", params: { is_active: "true", status: "expired" } },
+  { key: "dues", label: "Has dues", emoji: "💰", params: { is_active: "true", has_dues: "true" }, deskOnly: true },
+  { key: "no_plan", label: "No plan", emoji: "🚫", params: { is_active: "true", status: "no_plan" } },
+  { key: "birthday", label: "Birthday", emoji: "🎂", params: { is_active: "true", birthday: "today" }, deskOnly: true },
+  { key: "deactivated", label: "Deactivated", emoji: "😴", params: { is_active: "false" } },
 ];
 
 function initials(name) {
@@ -22,6 +24,14 @@ function initials(name) {
 
 function Expiry({ sub }) {
   if (!sub) return <span className="text-slate-500">No plan</span>;
+  if (sub.status === "upcoming") {
+    return (
+      <div>
+        <p className="text-sky-400">Upcoming</p>
+        <p className="text-xs text-slate-500">Starts {formatDate(sub.start_date)}</p>
+      </div>
+    );
+  }
   const d = sub.days_left;
   if (d < 0) {
     return (
@@ -88,6 +98,11 @@ function reminderMessage(member, gymName) {
     return `Hi ${member.full_name}, your ${sub.plan_name} membership at ${gymName} ends on ${formatDate(sub.end_date)}. Renew soon so you do not miss a day!`;
   }
   return `Hi ${member.full_name}, this is ${gymName}. Hope your training is going well!`;
+}
+
+function birthdayMessage(member, gymName) {
+  const first = (member.full_name || "").split(" ")[0] || "there";
+  return `Happy Birthday ${first}! 🎂 Wishing you a great year ahead full of health, strength and strong workouts. Thank you for being part of ${gymName}. Have a fantastic day! 🎉`;
 }
 
 function RowMenu({ member, canWrite, onToggle }) {
@@ -164,7 +179,7 @@ function SortHeader({ label, field, sort, onSort, first }) {
 }
 
 // Steps through the chosen members one at a time. Each press opens one WhatsApp chat.
-function ReminderQueue({ members, gymName, onClose }) {
+function ReminderQueue({ members, gymName, birthday, onClose }) {
   const [i, setI] = useState(0);
 
   useEffect(() => {
@@ -176,7 +191,11 @@ function ReminderQueue({ members, gymName, onClose }) {
   }, [onClose]);
 
   const member = members[i];
-  const message = member ? reminderMessage(member, gymName) : "";
+  const message = member
+    ? birthday
+      ? birthdayMessage(member, gymName)
+      : reminderMessage(member, gymName)
+    : "";
   const href = member ? whatsappLink(member.phone, message) : null;
 
   return (
@@ -190,7 +209,7 @@ function ReminderQueue({ members, gymName, onClose }) {
         {member ? (
           <>
             <p className="text-xs text-slate-400">
-              Reminder {i + 1} of {members.length}
+              {birthday ? "Birthday wish" : "Reminder"} {i + 1} of {members.length}
             </p>
             <div>
               <h2 className="text-lg font-semibold text-slate-100">{member.full_name}</h2>
@@ -249,8 +268,9 @@ function ReminderQueue({ members, gymName, onClose }) {
   );
 }
 
-function Actions({ member, canWrite, gymName, onToggle }) {
-  const href = canWrite ? whatsappLink(member.phone, reminderMessage(member, gymName)) : null;
+function Actions({ member, canWrite, gymName, birthday, onToggle }) {
+  const message = birthday ? birthdayMessage(member, gymName) : reminderMessage(member, gymName);
+  const href = canWrite ? whatsappLink(member.phone, message) : null;
   return (
     <div className="flex items-center justify-end gap-1">
       {href && (
@@ -271,18 +291,6 @@ function Actions({ member, canWrite, gymName, onToggle }) {
 }
 
 const PAGE_SIZE = 25;
-
-function StatusBadge({ active }) {
-  return (
-    <span
-      className={`rounded-full px-2 py-0.5 text-xs ${
-        active ? "bg-emerald-500/20 text-emerald-400" : "bg-slate-700 text-slate-400"
-      }`}
-    >
-      {active ? "Active" : "Deactivated"}
-    </span>
-  );
-}
 
 export default function Members() {
   const location = useLocation();
@@ -406,15 +414,11 @@ export default function Members() {
   const members = data?.results ?? [];
   const totalPages = data ? Math.max(1, Math.ceil(data.count / PAGE_SIZE)) : 1;
   const visibleFilters = FILTERS.filter((f) => canDesk || !f.deskOnly);
+  const birthdayMode = filter === "birthday";
   const selectedList = Object.values(selected);
   const selectedOnPage = members.filter((m) => selected[m.id]).length;
   const allOnPageSelected = members.length > 0 && selectedOnPage === members.length;
   const someOnPageSelected = selectedOnPage > 0 && !allOnPageSelected;
-  const exportParams = new URLSearchParams();
-  const exportFilter = FILTERS.find((f) => f.key === filter) || FILTERS[0];
-  Object.entries(exportFilter.params).forEach(([k, v]) => exportParams.set(k, v));
-  if (query) exportParams.set("search", query);
-  if (sort) exportParams.set("sort", sort);
 
   return (
     <div className="space-y-6">
@@ -455,7 +459,7 @@ export default function Members() {
                 : "border-slate-700 text-slate-300 hover:bg-slate-800"
             }`}
           >
-            {f.label}
+            {f.emoji} {f.label}
             {counts && counts[f.key] !== undefined ? ` (${counts[f.key]})` : ""}
           </button>
         ))}
@@ -469,7 +473,7 @@ export default function Members() {
             onClick={() => setQueue(selectedList)}
             className="rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-slate-900 hover:bg-emerald-400"
           >
-            WhatsApp reminders
+            {birthdayMode ? "🎂 Send birthday wishes" : "WhatsApp reminders"}
           </button>
           <button
             type="button"
@@ -481,14 +485,23 @@ export default function Members() {
         </div>
       )}
       {queue && (
-        <ReminderQueue members={queue} gymName={gymName} onClose={() => setQueue(null)} />
+        <ReminderQueue
+          members={queue}
+          gymName={gymName}
+          birthday={birthdayMode}
+          onClose={() => setQueue(null)}
+        />
       )}
 
       {data === null && loading ? (
         <p className="text-slate-400">Loading...</p>
       ) : members.length === 0 ? (
         <p className="text-slate-400">
-          {query ? "No members match your search." : "No members here."}
+          {query
+            ? "No members match your search."
+            : birthdayMode
+              ? "No birthdays today."
+              : "No members here."}
         </p>
       ) : (
         <>
@@ -562,7 +575,7 @@ export default function Members() {
                   <td className="py-3 text-slate-300">{member.phone}</td>
                   <td className="py-3 text-slate-300">
                     {member.current_subscription ? member.current_subscription.plan_name : "—"}
-                    <CpPill member={member} />                    
+                    <CpPill member={member} />
                   </td>
                   <td className="py-3">
                     <Expiry sub={member.current_subscription} />
@@ -573,7 +586,13 @@ export default function Members() {
                     </td>
                   )}
                   <td className="py-3">
-                    <Actions member={member} canWrite={canDesk} gymName={gymName} onToggle={setActive} />
+                    <Actions
+                      member={member}
+                      canWrite={canDesk}
+                      gymName={gymName}
+                      birthday={birthdayMode}
+                      onToggle={setActive}
+                    />
                   </td>
                 </tr>
               ))}
@@ -600,7 +619,13 @@ export default function Members() {
                     <p className="text-sm text-slate-400">{member.phone}</p>
                     {member.email && <p className="truncate text-xs text-slate-500">{member.email}</p>}
                   </div>
-                  <Actions member={member} canWrite={canDesk} gymName={gymName} onToggle={setActive} />
+                  <Actions
+                    member={member}
+                    canWrite={canDesk}
+                    gymName={gymName}
+                    birthday={birthdayMode}
+                    onToggle={setActive}
+                  />
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
                   <span className="text-slate-300">
@@ -608,7 +633,7 @@ export default function Members() {
                   </span>
                   {member.current_subscription && <Expiry sub={member.current_subscription} />}
                   {canDesk && <Dues member={member} />}
-                  <CpPill member={member} />                  
+                  <CpPill member={member} />
                 </div>
               </li>
             ))}

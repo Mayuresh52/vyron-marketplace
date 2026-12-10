@@ -16,6 +16,11 @@ class MembershipPlanSerializer(serializers.ModelSerializer):
         # 'gym' is deliberately NOT listed: clients can never set or change it.
         fields = ["id", "name", "duration_days", "price", "bonus_cp", "is_active"]
 
+    def validate_price(self, value):
+        if value <= 0:
+            raise serializers.ValidationError("Price must be more than ₹0.")
+        return value
+
     def validate_name(self, value):
         gym = self.context["request"].gym
         existing = MembershipPlan.objects.filter(gym=gym, name__iexact=value)

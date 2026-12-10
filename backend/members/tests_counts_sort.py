@@ -25,13 +25,22 @@ class MemberCountsAndSortTests(TestCase):
         if ends_in is not None:
             end = self.today + timedelta(days=ends_in)
             sub = MemberSubscription.objects.create(
-                gym=self.gym, member=m, plan=self.plan, plan_name="Monthly", price="1500.00",
-                start_date=end - timedelta(days=29), end_date=end,
+                gym=self.gym,
+                member=m,
+                plan=self.plan,
+                plan_name="Monthly",
+                price="1500.00",
+                start_date=end - timedelta(days=29),
+                end_date=end,
             )
             if paid:
                 Payment.objects.create(
-                    gym=self.gym, member=m, subscription=sub, amount=paid,
-                    method="cash", paid_on=self.today,
+                    gym=self.gym,
+                    member=m,
+                    subscription=sub,
+                    amount=paid,
+                    method="cash",
+                    paid_on=self.today,
                 )
         return m
 
@@ -51,8 +60,17 @@ class MemberCountsAndSortTests(TestCase):
         counts = self.client.get("/api/members/counts/").json()
         self.assertEqual(
             counts,
-            {"all": 4, "active": 2, "expiring": 1, "expired": 1,
-             "no_plan": 1, "deactivated": 1, "dues": 2},
+            {
+                "all": 4,
+                "birthday": 0,
+                "active": 2,
+                "expiring": 1,
+                "expired": 1,
+                "upcoming": 0,
+                "no_plan": 1,
+                "deactivated": 1,
+                "dues": 2,
+            },
         )
 
     def test_sort_by_expiry_puts_members_without_a_plan_last(self):

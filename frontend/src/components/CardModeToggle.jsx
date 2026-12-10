@@ -1,21 +1,32 @@
 import { CreditCard } from "lucide-react";
 
-export default function CardModeToggle({ on, onToggle }) {
+export default function CardModeToggle({ on, ready, onToggle }) {
   return (
     <div
       className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
-        on ? "border-emerald-500/50 bg-emerald-500/10" : "border-slate-700 bg-slate-800/40"
+        on ? "border-emerald-500 bg-emerald-500/10" : "border-slate-700 bg-slate-800/40"
       }`}
     >
       <div className="flex items-center gap-3">
         <CreditCard size={18} className={on ? "text-emerald-400" : "text-slate-500"} />
         <div>
           <p className="text-sm font-medium text-slate-100">Card scanner {on ? "ON" : "off"}</p>
-          <p className="text-xs text-slate-400">
-            {on
-              ? "Whatever is tapped or typed in the box below is read as a card number."
-              : "Turn on to check members in by tapping an RFID card."}
-          </p>
+          {on ? (
+            <>
+              <p className={`flex items-center gap-2 text-xs ${ready ? "text-emerald-300" : "text-amber-300"}`}>
+                <span className="relative flex h-2 w-2 shrink-0">
+                  {ready && (
+                    <span className="absolute h-full w-full rounded-full bg-emerald-400 opacity-75 motion-safe:animate-ping" />
+                  )}
+                  <span className={`relative h-2 w-2 rounded-full ${ready ? "bg-emerald-400" : "bg-amber-400"}`} />
+                </span>
+                {ready ? "Ready, waiting for a card tap" : "Click the search box before tapping a card"}
+              </p>
+              <p className="text-xs text-slate-400">Anything typed in the box is read as a card number.</p>
+            </>
+          ) : (
+            <p className="text-xs text-slate-400">Turn on to check members in by tapping an RFID card.</p>
+          )}
         </div>
       </div>
       <button

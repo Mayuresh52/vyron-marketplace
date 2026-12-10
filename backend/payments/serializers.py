@@ -1,3 +1,6 @@
+from decimal import Decimal
+
+from django.db.models import Sum
 from rest_framework import serializers
 
 from gyms.fields import GymScopedPrimaryKeyField
@@ -51,6 +54,21 @@ class PaymentSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"subscription": "This subscription belongs to a different member."}
             )
+
+        # A payment linked to a plan can never be more than what is still due on it.
+        if subscription:
+            already = subscription.payments.filter(is_void=False).aggregate(
+                total=Sum("amount")
+            )["total"] or Decimal("0.00")
+            due = subscription.price - already
+            if due <= 0:
+                raise serializers.ValidationError(
+                    {"amount": "This plan is already fully paid."}
+                )
+            if attrs["amount"] > due:
+                raise serializers.ValidationError(
+                    {"amount": f"Amount is more than the \u20b9{due} still due on this plan."}
+                )
 
         paid_on = attrs.get("paid_on") or today
         if paid_on > today:

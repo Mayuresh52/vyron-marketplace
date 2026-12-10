@@ -1,22 +1,18 @@
 from collections import defaultdict
-from django.shortcuts import get_object_or_404
-from datetime import timedelta
+import csv
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from datetime import datetime, time
-from django.db.models import Q
-from django.core.exceptions import ObjectDoesNotExist
-from django.db.models import Exists, OuterRef
-from django.db.models import Count, Max, Sum
-from django.db.models.functions import TruncDay, TruncMonth, TruncWeek
-import csv
 
+from django.core.exceptions import ObjectDoesNotExist
+from django.db.models import Count, DecimalField, Exists, Max, OuterRef, Q, Sum, Value
+from django.db.models.functions import Coalesce, TruncDay, TruncMonth, TruncWeek
 from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from django.db.models import DecimalField, Value
-from django.db.models.functions import Coalesce
+
 from attendance.models import Attendance
 from gyms.models import GymMembership
 from gyms.params import date_param
@@ -25,6 +21,7 @@ from gyms.timeutils import gym_today
 from members.models import Member
 from memberships.models import MemberSubscription, MembershipPlan
 from payments.models import Payment
+
 from .reward_alerts import reward_alerts
 
 Role = GymMembership.Role
@@ -91,6 +88,8 @@ class RevenueReportView(APIView):
                 ],
             }
         )
+
+
 def int_param(request, name, default, low, high):
     raw = request.query_params.get(name)
     if raw is None:
@@ -223,7 +222,9 @@ class RenewalReportView(APIView):
                 "ending_soon": [row(s) for s in ending],
                 "recently_expired": [row(s) for s in expired],
             }
-        )    
+        )
+
+
 class MemberStatsView(APIView):
     """Headcounts by membership state. Uses the same date rules as status_on()."""
 
@@ -264,7 +265,9 @@ class MemberStatsView(APIView):
                 "never_subscribed": live.filter(ever=False).count(),
                 "new_this_month": members.filter(created_at__gte=month_start).count(),
             }
-        )  
+        )
+
+
 LIST_GROUPS = ("active", "expired", "new", "expiring", "inactive", "checkins")
 
 
@@ -368,7 +371,9 @@ class MemberListView(APIView):
             rows.sort(key=lambda r: r["end_date"])
         if group == "inactive":
             rows.sort(key=lambda r: r["last_visit"] or "")
-        return Response({"group": group, "count": len(rows), "results": rows})      
+        return Response({"group": group, "count": len(rows), "results": rows})
+
+
 class PlanDetailReportView(APIView):
     """One plan's details and everyone who bought it: current and previous."""
 
@@ -434,7 +439,9 @@ class PlanDetailReportView(APIView):
                 "current": current[:300],
                 "previous": previous[:300],
             }
-        )    
+        )
+
+
 class DuesReportView(APIView):
     """Pending dues: plan price minus payments linked to that plan (void excluded).
 
@@ -539,7 +546,7 @@ def _csv_safe(value):
 
 
 class RecentPaymentsView(APIView):
-    """Payments with member names. Filters: search, date_from, date_to,
+    """Payments with member names. Filters: search, method, date_from, date_to,
     voided=true|false, limit (default 30), page. ?export=csv is owner only."""
 
     permission_classes = [HasGymAccess]
@@ -562,6 +569,9 @@ class RecentPaymentsView(APIView):
             payments = payments.filter(is_void=True)
         elif qp.get("voided") == "false":
             payments = payments.filter(is_void=False)
+        method = qp.get("method")
+        if method in Payment.Method.values:
+            payments = payments.filter(method=method)
         search = qp.get("search", "").strip()[:50]
         if search:
             payments = payments.filter(
@@ -624,6 +634,8 @@ class RecentPaymentsView(APIView):
                 ],
             }
         )
+
+
 class AlertsView(APIView):
     """What needs attention today. Worked out live; nothing is stored.
 
@@ -712,6 +724,8 @@ class AlertsView(APIView):
 
         results = reward_alerts(gym, day_start) + results
         return Response({"as_of": today.isoformat(), "count": len(results), "results": results})
+
+
 class SearchView(APIView):
     """Quick search for the top bar: members by name or phone, plans by name."""
 
@@ -754,4 +768,4 @@ class SearchView(APIView):
                     for p in plans
                 ],
             }
-        )    
+        )

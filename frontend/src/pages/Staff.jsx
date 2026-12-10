@@ -1,20 +1,30 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Link } from "react-router-dom";
 import {
+  ArrowUpRight,
   Check,
+  CheckCircle2,
   ChevronDown,
   Copy,
+  Dumbbell,
   Eye,
   EyeOff,
-  Info,
+  Headset,
   KeyRound,
   Mail,
   MoreHorizontal,
   Plus,
   RefreshCw,
+  Search,
+  Settings,
   ShieldCheck,
   Sparkles,
+  UserCheck,
   UserCog,
+  UserMinus,
+  UserPlus,
+  Users,
   UserX,
   X,
   Zap,
@@ -26,12 +36,12 @@ import Field from "../components/Field";
 /* ---------- small helpers ---------- */
 
 const inputClass =
-  "w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-emerald-400 focus:outline-none";
+  "w-full rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-emerald-400 focus:outline-none";
 
 const ROLE_LABEL = { receptionist: "Receptionist", trainer: "Trainer" };
 const ROLE_BADGE = {
-  receptionist: "bg-blue-500/10 text-blue-400",
-  trainer: "bg-violet-500/10 text-violet-300",
+  receptionist: "border border-sky-500/25 bg-sky-500/15 text-sky-300",
+  trainer: "border border-violet-500/25 bg-violet-500/15 text-violet-300",
 };
 
 function formatDate(value) {
@@ -47,7 +57,7 @@ function lastLogin(value) {
   const d = new Date(value);
   const mins = Math.round((Date.now() - d.getTime()) / 60000);
   if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins} min ago`;
+  if (mins < 60) return `${mins}m ago`;
   const now = new Date();
   const time = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
   if (d.toDateString() === now.toDateString()) return `Today, ${time}`;
@@ -67,7 +77,6 @@ function initials(name) {
   return letters || "?";
 }
 
-// The part after the @ for instant logins, made from the gym code (for example tns-8124.gym).
 function domainFor(code) {
   const clean = String(code || "gym")
     .toLowerCase()
@@ -118,7 +127,7 @@ async function copyText(text) {
 
 /* ---------- reusable pieces ---------- */
 
-function Modal({ title, onClose, busy = false, children }) {
+function Modal({ title, subtitle, onClose, busy = false, children }) {
   useEffect(() => {
     function onKey(event) {
       if (event.key === "Escape" && !busy) onClose();
@@ -129,7 +138,7 @@ function Modal({ title, onClose, busy = false, children }) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/75 backdrop-blur-xs sm:items-center sm:p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !busy) onClose();
       }}
@@ -138,16 +147,19 @@ function Modal({ title, onClose, busy = false, children }) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="max-h-[92vh] w-full overflow-y-auto rounded-t-2xl border border-[#253349] bg-[#151f30] p-6 shadow-2xl sm:max-w-lg sm:rounded-2xl"
+        className="max-h-[92vh] w-full overflow-y-auto rounded-t-2xl border border-white/10 bg-slate-900 p-5 shadow-2xl sm:max-w-lg sm:rounded-2xl sm:p-6"
       >
-        <div className="flex items-start justify-between gap-4">
-          <h2 className="text-lg font-semibold text-slate-100">{title}</h2>
+        <div className="flex items-start justify-between gap-4 border-b border-white/[0.07] pb-3.5">
+          <div>
+            <h2 className="text-base font-bold text-slate-100 sm:text-lg">{title}</h2>
+            {subtitle && <p className="mt-0.5 text-xs text-slate-400">{subtitle}</p>}
+          </div>
           <button
             type="button"
             onClick={onClose}
             disabled={busy}
             aria-label="Close"
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-50"
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
           >
             <X size={18} />
           </button>
@@ -162,13 +174,13 @@ function Modal({ title, onClose, busy = false, children }) {
 function ConfirmModal({ title, message, confirmLabel, danger, busy, onConfirm, onCancel }) {
   return (
     <Modal title={title} onClose={onCancel} busy={busy}>
-      <p className="mt-3 text-sm text-slate-400">{message}</p>
-      <div className="mt-6 flex justify-end gap-3">
+      <p className="mt-3 text-xs leading-relaxed text-slate-300 sm:text-sm">{message}</p>
+      <div className="mt-6 flex justify-end gap-2.5 border-t border-white/[0.07] pt-3.5">
         <button
           type="button"
           onClick={onCancel}
           disabled={busy}
-          className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+          className="rounded-xl border border-white/10 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-white/5 disabled:opacity-50"
         >
           Cancel
         </button>
@@ -176,9 +188,9 @@ function ConfirmModal({ title, message, confirmLabel, danger, busy, onConfirm, o
           type="button"
           onClick={onConfirm}
           disabled={busy}
-          className={`rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-50 ${
+          className={`rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-50 ${
             danger
-              ? "bg-red-500 text-white hover:bg-red-400"
+              ? "bg-rose-500 text-white hover:bg-rose-400"
               : "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
           }`}
         >
@@ -189,7 +201,6 @@ function ConfirmModal({ title, message, confirmLabel, danger, busy, onConfirm, o
   );
 }
 
-// Password box with an eye (show/hide), a Generate button and a Copy button.
 function PasswordField({ label, value, onChange }) {
   const id = useId();
   const [show, setShow] = useState(false);
@@ -210,7 +221,7 @@ function PasswordField({ label, value, onChange }) {
 
   return (
     <div>
-      <label htmlFor={id} className="mb-1 block text-sm font-medium text-slate-300">
+      <label htmlFor={id} className="mb-1 block text-xs font-semibold text-slate-300">
         {label}
       </label>
       <div className="relative">
@@ -233,23 +244,23 @@ function PasswordField({ label, value, onChange }) {
           {show ? <EyeOff size={16} /> : <Eye size={16} />}
         </button>
       </div>
-      <div className="mt-2 flex items-center justify-between gap-3">
-        <p className="text-xs text-slate-500">Not too common, not only digits.</p>
-        <div className="flex gap-2">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11px] text-slate-500">Not too common, not only digits.</p>
+        <div className="flex gap-1.5">
           <button
             type="button"
             onClick={generate}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-white/[0.08]"
           >
-            <Sparkles size={13} /> Generate
+            <Sparkles size={12} className="text-emerald-400" /> Generate
           </button>
           <button
             type="button"
             onClick={copy}
             disabled={!value}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-white/[0.08] disabled:opacity-40"
           >
-            {copied ? <Check size={13} /> : <Copy size={13} />}
+            {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
             {copied ? "Copied" : "Copy"}
           </button>
         </div>
@@ -258,7 +269,6 @@ function PasswordField({ label, value, onChange }) {
   );
 }
 
-// A small "•••" menu. It is drawn on top of the page so the table never clips it.
 function RowMenu({ items, disabled, label }) {
   const buttonRef = useRef(null);
   const [pos, setPos] = useState(null);
@@ -301,9 +311,9 @@ function RowMenu({ items, disabled, label }) {
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={Boolean(pos)}
-        className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-50"
+        className="rounded-lg p-2 text-slate-400 transition hover:bg-white/10 hover:text-slate-100 disabled:opacity-50"
       >
-        <MoreHorizontal size={18} />
+        <MoreHorizontal size={17} />
       </button>
       {pos &&
         createPortal(
@@ -312,11 +322,11 @@ function RowMenu({ items, disabled, label }) {
             <div
               role="menu"
               style={{ top: pos.top, right: pos.right }}
-              className="fixed z-50 w-60 rounded-xl border border-[#253349] bg-[#151f30] p-1.5 shadow-xl"
+              className="fixed z-50 w-60 rounded-xl border border-white/10 bg-slate-900 p-1.5 shadow-2xl"
             >
               {items.map((item) =>
                 item.divider ? (
-                  <div key={item.key} className="my-1 h-px bg-[#253349]" />
+                  <div key={item.key} className="my-1 h-px bg-white/[0.07]" />
                 ) : (
                   <button
                     key={item.key}
@@ -326,11 +336,11 @@ function RowMenu({ items, disabled, label }) {
                       setPos(null);
                       item.onClick();
                     }}
-                    className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-800 ${
-                      item.danger ? "text-red-400" : "text-slate-200"
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition hover:bg-white/[0.07] ${
+                      item.danger ? "text-rose-400" : "text-slate-200"
                     }`}
                   >
-                    <item.Icon size={16} className="shrink-0" />
+                    <item.Icon size={15} className="shrink-0" />
                     {item.label}
                   </button>
                 )
@@ -343,167 +353,176 @@ function RowMenu({ items, disabled, label }) {
   );
 }
 
-// A card whose header opens and closes it. The choice is remembered in the browser.
-function Collapsible({ id, title, count, defaultOpen = true, children }) {
-  const storageKey = `gym-staff-${id}-open`;
-  const [open, setOpen] = useState(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      return saved === null ? defaultOpen : saved !== "0";
-    } catch {
-      return defaultOpen;
-    }
-  });
+/* ---------- Trainer member assignments modal ---------- */
 
-  function toggle() {
-    const next = !open;
-    setOpen(next);
+function TrainerMembersModal({ trainer, assignments, onClose, onChanged }) {
+  const [search, setSearch] = useState("");
+  const [matches, setMatches] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const q = search.trim();
+    if (q.length < 2) {
+      setMatches([]);
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api(`/members/?${new URLSearchParams({ search: q, is_active: "true" })}`)
+        .then((r) => {
+          if (!cancelled) setMatches((r.results || []).slice(0, 6));
+        })
+        .catch(() => {});
+    }, 280);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [search]);
+
+  async function assignMember(member) {
+    setBusy(true);
+    setError("");
     try {
-      localStorage.setItem(storageKey, next ? "1" : "0");
-    } catch {
-      // Storage can be blocked; the section still works, it just forgets.
+      await api("/trainer-assignments/", {
+        method: "POST",
+        body: { member: member.id, trainer: trainer.id },
+      });
+      setSearch("");
+      setMatches([]);
+      onChanged();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function unassign(assignmentId) {
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/trainer-assignments/${assignmentId}/unassign/`, { method: "POST" });
+      onChanged();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
-    <section>
-      <h2>
-        <button
-          type="button"
-          onClick={toggle}
-          aria-expanded={open}
-          className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-700 px-5 py-4 text-left transition-colors duration-150 hover:bg-slate-800"
-        >
-          <span className="flex items-center gap-3 text-lg font-semibold text-slate-100">
-            {title}
-            {count !== undefined && (
-              <span className="rounded-full bg-slate-700/60 px-2 py-0.5 text-xs font-medium text-slate-300">
-                {count}
-              </span>
-            )}
-          </span>
-          <ChevronDown
-            size={20}
-            className={`shrink-0 text-slate-400 transition-transform duration-200 ${
-              open ? "rotate-180" : ""
-            }`}
-          />
-        </button>
-      </h2>
-      {open && <div className="mt-4">{children}</div>}
-    </section>
-  );
-}
+    <Modal
+      title={`Assigned Members · ${trainer.full_name}`}
+      subtitle="Trainers can only view and build workouts for members assigned to them"
+      onClose={onClose}
+      busy={busy}
+    >
+      <div className="mt-4 space-y-4">
+        {/* Search to assign a new member */}
+        <div className="space-y-2">
+          <div className="relative">
+            <Search
+              size={14}
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
+            />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search active member by name or phone to assign..."
+              className={`${inputClass} pl-9`}
+            />
+          </div>
 
-/* ---------- role permissions ---------- */
-
-const ROLE_INFO = [
-  {
-    name: "Owner",
-    summary: "Full access",
-    can: [
-      "Everything the others can do",
-      "Revenue, Settings and billing details",
-      "Staff, import and export",
-      "Void payments, cancel plans",
-    ],
-    cannot: [],
-  },
-  {
-    name: "Receptionist",
-    summary: "Front desk",
-    can: [
-      "Check members in",
-      "Add and renew members",
-      "Collect payments, send receipts",
-      "Manage plans, assign trainers",
-      "Send WhatsApp reminders",
-    ],
-    cannot: [
-      "Void payments or cancel plans",
-      "Change Settings, see revenue",
-      "Import, export or manage staff",
-    ],
-  },
-  {
-    name: "Trainer",
-    summary: "Floor and workouts",
-    can: ["See only their assigned members", "Build workout plans"],
-    cannot: [
-      "Check members in",
-      "See payments, dues or revenue",
-      "Add members or change plans",
-    ],
-  },
-];
-
-function RolePermissions() {
-  const storageKey = "gym-staff-roles-open";
-  const [open, setOpen] = useState(() => {
-    try {
-      return localStorage.getItem(storageKey) === "1";
-    } catch {
-      return false;
-    }
-  });
-
-  function toggle() {
-    const next = !open;
-    setOpen(next);
-    try {
-      localStorage.setItem(storageKey, next ? "1" : "0");
-    } catch {
-      // Storage can be blocked; the panel still works.
-    }
-  }
-
-  return (
-    <section className="rounded-xl border border-slate-700">
-      <button
-        type="button"
-        onClick={toggle}
-        aria-expanded={open}
-        className="flex w-full items-center justify-between gap-3 rounded-xl px-5 py-3 text-left hover:bg-slate-800"
-      >
-        <span className="flex items-center gap-2.5 text-sm font-medium text-slate-200">
-          <Info size={16} className="text-emerald-400" />
-          What can each role see and do?
-        </span>
-        <ChevronDown
-          size={18}
-          className={`shrink-0 text-slate-400 transition-transform duration-200 ${
-            open ? "rotate-180" : ""
-          }`}
-        />
-      </button>
-      {open && (
-        <div className="grid gap-4 border-t border-slate-700 p-5 md:grid-cols-3">
-          {ROLE_INFO.map((role) => (
-            <div key={role.name}>
-              <p className="flex items-center gap-2 font-semibold text-slate-100">
-                <ShieldCheck size={16} className="text-emerald-400" />
-                {role.name}
-                <span className="text-xs font-normal text-slate-500">{role.summary}</span>
-              </p>
-              <ul className="mt-3 space-y-1.5">
-                {role.can.map((text) => (
-                  <li key={text} className="flex gap-2 text-sm text-slate-300">
-                    <Check size={15} className="mt-0.5 shrink-0 text-emerald-400" />
-                    {text}
+          {matches.length > 0 && (
+            <ul className="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/10 bg-slate-950">
+              {matches.map((m) => {
+                const alreadyAssigned = assignments.some((a) => a.member === m.id);
+                return (
+                  <li key={m.id}>
+                    <button
+                      type="button"
+                      disabled={busy || alreadyAssigned}
+                      onClick={() => assignMember(m)}
+                      className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs transition hover:bg-emerald-500/10 disabled:opacity-50"
+                    >
+                      <div>
+                        <p className="font-semibold text-slate-100">{m.full_name}</p>
+                        <p className="text-[11px] text-slate-400">{m.phone}</p>
+                      </div>
+                      <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
+                        {alreadyAssigned ? "Assigned" : "+ Assign"}
+                      </span>
+                    </button>
                   </li>
-                ))}
-                {role.cannot.map((text) => (
-                  <li key={text} className="flex gap-2 text-sm text-slate-500">
-                    <X size={15} className="mt-0.5 shrink-0 text-red-400/70" />
-                    {text}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+                );
+              })}
+            </ul>
+          )}
         </div>
-      )}
-    </section>
+
+        {error && (
+          <p className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 text-xs text-rose-200">
+            {error}
+          </p>
+        )}
+
+        {/* Currently assigned list */}
+        <div className="space-y-2">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Currently Assigned ({assignments.length})
+          </p>
+
+          {assignments.length === 0 ? (
+            <div className="rounded-xl border border-white/[0.06] bg-slate-950/50 py-6 text-center text-xs text-slate-400">
+              No members assigned to {trainer.full_name} yet.
+            </div>
+          ) : (
+            <ul className="max-h-60 divide-y divide-white/[0.06] overflow-y-auto rounded-xl border border-white/[0.08] bg-slate-950/60">
+              {assignments.map((a) => (
+                <li
+                  key={a.id}
+                  className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                >
+                  <div className="min-w-0">
+                    <Link
+                      to={`/members/${a.member}`}
+                      className="truncate font-semibold text-slate-100 hover:text-emerald-400"
+                    >
+                      {a.member_name || `Member #${a.member}`}
+                    </Link>
+                    {a.member_phone && (
+                      <p className="text-[11px] text-slate-400">{a.member_phone}</p>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => unassign(a.id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
+                  >
+                    <UserMinus size={12} /> Unassign
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="flex justify-end border-t border-white/[0.07] pt-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -560,27 +579,26 @@ function AddStaffModal({ gymCode, onClose, onChanged }) {
 
   if (created) {
     return (
-      <Modal title={created.invited ? "Invitation sent" : "Staff account created"} onClose={onClose}>
+      <Modal title={created.invited ? "Invitation Sent" : "Staff Account Created"} onClose={onClose}>
         {created.invited ? (
-          <p className="mt-3 text-sm text-slate-400">
+          <p className="mt-3 text-xs leading-relaxed text-slate-300 sm:text-sm">
             An email with an acceptance link was sent to{" "}
-            <span className="text-slate-200">{created.invited}</span>. The link works for 72 hours.
-            You can track it under Invitations.
+            <span className="font-semibold text-white">{created.invited}</span>. The link works for 72 hours.
+            You can track its status under Invitations.
           </p>
         ) : (
           <>
-            <p className="mt-3 text-sm text-slate-400">
-              Give these to <span className="text-slate-200">{created.name}</span> now. The password
-              cannot be shown again later (you can set a new one from the ••• menu).
+            <p className="mt-3 text-xs leading-relaxed text-slate-300">
+              Share these credentials with <span className="font-semibold text-white">{created.name}</span> now. The password cannot be viewed again later (you can set a new one anytime from the row menu).
             </p>
-            <dl className="mt-4 space-y-3 rounded-xl border border-slate-700 bg-slate-800/60 p-4 text-sm">
+            <dl className="mt-4 space-y-3 rounded-xl border border-white/10 bg-slate-950/75 p-4 text-xs">
               <div>
-                <dt className="text-xs text-slate-500">Login ID</dt>
-                <dd className="mt-0.5 break-all font-medium text-slate-100">{created.loginId}</dd>
+                <dt className="text-[11px] uppercase tracking-wider text-slate-500">Login ID</dt>
+                <dd className="mt-0.5 break-all text-sm font-bold text-slate-100">{created.loginId}</dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Password</dt>
-                <dd className="mt-0.5 break-all font-mono font-medium text-slate-100">
+                <dt className="text-[11px] uppercase tracking-wider text-slate-500">Password</dt>
+                <dd className="mt-0.5 break-all font-mono text-sm font-bold text-emerald-400">
                   {created.password}
                 </dd>
               </div>
@@ -588,18 +606,18 @@ function AddStaffModal({ gymCode, onClose, onChanged }) {
             <button
               type="button"
               onClick={copyCredentials}
-              className="mt-3 inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800"
+              className="mt-3 inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-white/[0.08]"
             >
-              {copied ? <Check size={15} /> : <Copy size={15} />}
-              {copied ? "Copied" : "Copy login ID and password"}
+              {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+              {copied ? "Copied to clipboard" : "Copy Login ID & Password"}
             </button>
           </>
         )}
-        <div className="mt-6 flex justify-end">
+        <div className="mt-6 flex justify-end border-t border-white/[0.07] pt-3.5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg bg-emerald-500 px-5 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
+            className="rounded-xl bg-emerald-500 px-5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
           >
             Done
           </button>
@@ -609,11 +627,11 @@ function AddStaffModal({ gymCode, onClose, onChanged }) {
   }
 
   return (
-    <Modal title="Add staff" onClose={onClose} busy={busy}>
-      <div className="mt-4 grid grid-cols-2 gap-1 rounded-xl border border-slate-700 bg-slate-800/60 p-1">
+    <Modal title="Add Staff Member" onClose={onClose} busy={busy}>
+      <div className="mt-4 grid grid-cols-2 gap-1 rounded-xl border border-white/[0.08] bg-slate-950/80 p-1">
         {[
-          { key: "login", label: "Instant login", Icon: Zap },
-          { key: "invite", label: "Email invite", Icon: Mail },
+          { key: "login", label: "Instant Login", Icon: Zap },
+          { key: "invite", label: "Email Invite", Icon: Mail },
         ].map(({ key, label, Icon }) => (
           <button
             key={key}
@@ -623,25 +641,25 @@ function AddStaffModal({ gymCode, onClose, onChanged }) {
               setMode(key);
               setError("");
             }}
-            className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+            className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
               mode === key
                 ? "bg-emerald-500 text-slate-950"
-                : "text-slate-300 hover:bg-slate-800"
+                : "text-slate-400 hover:text-slate-200"
             }`}
           >
-            <Icon size={15} />
+            <Icon size={14} />
             {label}
           </button>
         ))}
       </div>
-      <p className="mt-3 text-sm text-slate-400">
+      <p className="mt-3 text-xs text-slate-400">
         {mode === "login"
-          ? "No email inbox needed. You choose the login ID and the password."
-          : "Sends an acceptance link to their own email. They choose their own password."}
+          ? "No personal email required. Create an instant desk or trainer login ID and password."
+          : "Sends a 72-hour acceptance link to their email so they can set their own password."}
       </p>
 
       {error && (
-        <div className="mt-4 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+        <div className="mt-4 rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 text-xs text-rose-200">
           {error}
         </div>
       )}
@@ -650,15 +668,15 @@ function AddStaffModal({ gymCode, onClose, onChanged }) {
         {mode === "login" ? (
           <>
             <Field
-              label="Full name"
+              label="Full Name"
               required
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="For example Priya Patil"
+              placeholder="e.g. Priya Patil"
             />
             <div>
-              <span className="mb-1 block text-sm font-medium text-slate-300">Login ID</span>
-              <div className="flex items-center rounded-lg border border-slate-700 bg-slate-800 focus-within:border-emerald-400">
+              <span className="mb-1 block text-xs font-semibold text-slate-300">Login ID</span>
+              <div className="flex items-center rounded-xl border border-white/10 bg-slate-950/80 focus-within:border-emerald-400">
                 <input
                   required
                   value={loginPart}
@@ -671,19 +689,18 @@ function AddStaffModal({ gymCode, onClose, onChanged }) {
                   className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm text-slate-100 placeholder-slate-500 outline-none"
                 />
                 {!typedHasAt && (
-                  <span className="shrink-0 pr-3 text-sm text-slate-500">
+                  <span className="shrink-0 pr-3 text-xs text-slate-500">
                     @{domainFor(gymCode)}
                   </span>
                 )}
               </div>
-              <p className="mt-1.5 text-xs text-slate-500">
+              <p className="mt-1.5 text-[11px] text-slate-500">
                 {loginId ? (
                   <>
-                    They will sign in with{" "}
-                    <span className="break-all text-slate-300">{loginId}</span>
+                    Sign-in ID: <span className="break-all font-medium text-slate-300">{loginId}</span>
                   </>
                 ) : (
-                  "Type just the first part. The rest is added for you."
+                  "Type a short username—the gym domain is appended automatically."
                 )}
               </p>
             </div>
@@ -691,7 +708,7 @@ function AddStaffModal({ gymCode, onClose, onChanged }) {
           </>
         ) : (
           <Field
-            label="Email address"
+            label="Email Address"
             type="email"
             required
             value={inviteEmail}
@@ -701,34 +718,34 @@ function AddStaffModal({ gymCode, onClose, onChanged }) {
         )}
 
         <div>
-          <label className="mb-1 block text-sm font-medium text-slate-300">Role</label>
+          <label className="mb-1 block text-xs font-semibold text-slate-300">Role</label>
           <select value={role} onChange={(event) => setRole(event.target.value)} className={inputClass}>
-            <option value="receptionist">Receptionist</option>
-            <option value="trainer">Trainer</option>
+            <option value="receptionist">Receptionist — Front desk, check-ins, members & payments</option>
+            <option value="trainer">Trainer — Assigned members & workout plans</option>
           </select>
         </div>
 
-        <div className="flex justify-end gap-3 pt-2">
+        <div className="flex justify-end gap-2.5 border-t border-white/[0.07] pt-3.5">
           <button
             type="button"
             onClick={onClose}
             disabled={busy}
-            className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+            className="rounded-xl border border-white/10 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-white/5 disabled:opacity-50"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={busy}
-            className="rounded-lg bg-emerald-500 px-5 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+            className="rounded-xl bg-emerald-500 px-5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
           >
             {busy
               ? mode === "login"
                 ? "Creating..."
                 : "Sending..."
               : mode === "login"
-                ? "Create account"
-                : "Send invitation"}
+                ? "Create Account"
+                : "Send Invitation"}
           </button>
         </div>
       </form>
@@ -772,33 +789,33 @@ function ResetPasswordModal({ person, onClose }) {
 
   if (done) {
     return (
-      <Modal title="Password changed" onClose={onClose}>
-        <p className="mt-3 text-sm text-slate-400">
-          Give the new password to <span className="text-slate-200">{person.full_name}</span>.
+      <Modal title="Password Changed" onClose={onClose}>
+        <p className="mt-3 text-xs text-slate-300">
+          Share the new password with <span className="font-semibold text-white">{person.full_name}</span>.
         </p>
-        <dl className="mt-4 space-y-3 rounded-xl border border-slate-700 bg-slate-800/60 p-4 text-sm">
+        <dl className="mt-4 space-y-3 rounded-xl border border-white/10 bg-slate-950/75 p-4 text-xs">
           <div>
-            <dt className="text-xs text-slate-500">Login ID</dt>
-            <dd className="mt-0.5 break-all font-medium text-slate-100">{person.email}</dd>
+            <dt className="text-[11px] uppercase tracking-wider text-slate-500">Login ID</dt>
+            <dd className="mt-0.5 break-all text-sm font-bold text-slate-100">{person.email}</dd>
           </div>
           <div>
-            <dt className="text-xs text-slate-500">New password</dt>
-            <dd className="mt-0.5 break-all font-mono font-medium text-slate-100">{password}</dd>
+            <dt className="text-[11px] uppercase tracking-wider text-slate-500">New Password</dt>
+            <dd className="mt-0.5 break-all font-mono text-sm font-bold text-emerald-400">{password}</dd>
           </div>
         </dl>
         <button
           type="button"
           onClick={copyCredentials}
-          className="mt-3 inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800"
+          className="mt-3 inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-white/[0.08]"
         >
-          {copied ? <Check size={15} /> : <Copy size={15} />}
-          {copied ? "Copied" : "Copy login ID and password"}
+          {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+          {copied ? "Copied" : "Copy Login ID & Password"}
         </button>
-        <div className="mt-6 flex justify-end">
+        <div className="mt-6 flex justify-end border-t border-white/[0.07] pt-3.5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg bg-emerald-500 px-5 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
+            className="rounded-xl bg-emerald-500 px-5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
           >
             Done
           </button>
@@ -808,32 +825,32 @@ function ResetPasswordModal({ person, onClose }) {
   }
 
   return (
-    <Modal title={`Reset password for ${person.full_name}`} onClose={onClose} busy={busy}>
-      <p className="mt-3 text-sm text-slate-400">
-        Choose a new password. Their old password stops working at once.
+    <Modal title={`Reset Password · ${person.full_name}`} onClose={onClose} busy={busy}>
+      <p className="mt-3 text-xs text-slate-400">
+        Set a new password. Their existing password stops working immediately.
       </p>
       {error && (
-        <div className="mt-4 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+        <div className="mt-4 rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 text-xs text-rose-200">
           {error}
         </div>
       )}
       <form onSubmit={submit} className="mt-4 space-y-4">
-        <PasswordField label="New password" value={password} onChange={setPassword} />
-        <div className="flex justify-end gap-3 pt-2">
+        <PasswordField label="New Password" value={password} onChange={setPassword} />
+        <div className="flex justify-end gap-2.5 border-t border-white/[0.07] pt-3.5">
           <button
             type="button"
             onClick={onClose}
             disabled={busy}
-            className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+            className="rounded-xl border border-white/10 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-white/5 disabled:opacity-50"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={busy}
-            className="rounded-lg bg-emerald-500 px-5 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+            className="rounded-xl bg-emerald-500 px-5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
           >
-            {busy ? "Saving..." : "Change password"}
+            {busy ? "Saving..." : "Change Password"}
           </button>
         </div>
       </form>
@@ -846,27 +863,45 @@ function ResetPasswordModal({ person, onClose }) {
 export default function Staff() {
   const { session } = useAuth();
   const gymCode = session?.gym?.code;
+  const invitationsRef = useRef(null);
 
   const [staff, setStaff] = useState([]);
   const [invitations, setInvitations] = useState([]);
+  const [assignments, setAssignments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [actionId, setActionId] = useState(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("all"); // all | receptionist | trainer | revoked
+  const [invitationsOpen, setInvitationsOpen] = useState(() => {
+    try {
+      const saved = localStorage.getItem("gym-staff-invitations-open");
+      return saved === null ? true : saved !== "0";
+    } catch {
+      return true;
+    }
+  });
+
   const [addOpen, setAddOpen] = useState(false);
   const [resetTarget, setResetTarget] = useState(null);
+  const [trainerTarget, setTrainerTarget] = useState(null);
   const [confirm, setConfirm] = useState(null);
 
   const loadData = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     setError("");
     try {
-      const [staffData, invitationData] = await Promise.all([
+      const [staffData, invitationData, assignmentData] = await Promise.all([
         api("/staff/members/"),
         api("/staff/invitations/"),
+        api("/trainer-assignments/?is_active=true").catch(() => []),
       ]);
-      setStaff(staffData);
-      setInvitations(invitationData);
+      setStaff(Array.isArray(staffData) ? staffData : staffData?.results || []);
+      setInvitations(Array.isArray(invitationData) ? invitationData : invitationData?.results || []);
+      const aList = Array.isArray(assignmentData) ? assignmentData : assignmentData?.results || [];
+      setAssignments(aList);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -877,6 +912,16 @@ export default function Staff() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  function toggleInvitations(forceOpen = null) {
+    const next = forceOpen !== null ? forceOpen : !invitationsOpen;
+    setInvitationsOpen(next);
+    try {
+      localStorage.setItem("gym-staff-invitations-open", next ? "1" : "0");
+    } catch {
+      /* storage unavailable */
+    }
+  }
 
   async function runAction(id, request, okMessage) {
     setActionId(id);
@@ -925,10 +970,10 @@ export default function Staff() {
     if (!confirm) return null;
     if (confirm.kind === "revoke") {
       return {
-        title: `Revoke access for ${confirm.member.full_name}?`,
+        title: `Revoke Access · ${confirm.member.full_name}?`,
         message:
-          "They will not be able to log in any more. Payments and check-ins they recorded stay in your records.",
-        confirmLabel: "Revoke access",
+          "They will no longer be able to log in. Payments, check-ins, and workouts they recorded remain preserved in your gym history.",
+        confirmLabel: "Revoke Access",
         danger: true,
         busy: actionId === `m-${confirm.member.id}`,
       };
@@ -936,161 +981,407 @@ export default function Staff() {
     if (confirm.kind === "role") {
       const toTrainer = confirm.role === "trainer";
       return {
-        title: `Change ${confirm.member.full_name} to ${ROLE_LABEL[confirm.role]}?`,
+        title: `Switch ${confirm.member.full_name} to ${ROLE_LABEL[confirm.role]}?`,
         message: toTrainer
-          ? "They will lose the front desk screens (check-in, payments) and see only the members assigned to them."
-          : "They will get the front desk screens: check-in, members and payments. They will no longer be limited to assigned members.",
+          ? "They will lose front-desk screens (check-in, payments) and only see members assigned to them."
+          : "They will gain front-desk access (check-in, members, and payments) and will no longer be restricted to assigned members.",
         confirmLabel: `Make ${ROLE_LABEL[confirm.role]}`,
         danger: false,
         busy: actionId === `m-${confirm.member.id}`,
       };
     }
     return {
-      title: "Cancel this invitation?",
-      message: `The link sent to ${confirm.invitation.email} will stop working.`,
-      confirmLabel: "Cancel invitation",
+      title: "Cancel Pending Invitation?",
+      message: `The invitation link sent to ${confirm.invitation.email} will stop working immediately.`,
+      confirmLabel: "Cancel Invitation",
       danger: true,
       busy: actionId === `i-${confirm.invitation.id}`,
     };
   }
 
-  const activeCount = staff.filter((member) => member.is_active).length;
-  const sortedStaff = [...staff].sort((a, b) => Number(b.is_active) - Number(a.is_active));
-  const pending = invitations.filter(
-    (invitation) => !invitation.accepted_at && new Date(invitation.expires_at) > new Date()
+  const activeStaff = staff.filter((m) => m.is_active);
+  const activeReceptionists = activeStaff.filter((m) => m.role === "receptionist").length;
+  const activeTrainers = activeStaff.filter((m) => m.role === "trainer").length;
+  const pendingInvites = invitations.filter(
+    (inv) => !inv.accepted_at && new Date(inv.expires_at) > new Date()
   ).length;
-  const accepted = invitations.filter((invitation) => invitation.accepted_at).length;
-  const expired = invitations.length - pending - accepted;
+  const acceptedInvites = invitations.filter((inv) => inv.accepted_at).length;
+  const expiredInvites = invitations.length - pendingInvites - acceptedInvites;
+
+  const assignmentsByTrainer = useMemo(() => {
+    const map = {};
+    for (const a of assignments) {
+      (map[a.trainer] = map[a.trainer] || []).push(a);
+    }
+    return map;
+  }, [assignments]);
+
+  const filteredStaff = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return [...staff]
+      .sort((a, b) => Number(b.is_active) - Number(a.is_active))
+      .filter((m) => {
+        if (roleFilter === "receptionist" && (!m.is_active || m.role !== "receptionist"))
+          return false;
+        if (roleFilter === "trainer" && (!m.is_active || m.role !== "trainer")) return false;
+        if (roleFilter === "revoked" && m.is_active) return false;
+        if (q) {
+          return (
+            (m.full_name || "").toLowerCase().includes(q) ||
+            (m.email || "").toLowerCase().includes(q)
+          );
+        }
+        return true;
+      });
+  }, [staff, roleFilter, search]);
+
   const confirmInfo = confirmText();
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+    <div className="space-y-5">
+      {/* 1. COMPACT COMMAND HEADER */}
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-4">
         <div>
-          <h1 className="text-2xl font-bold">Staff</h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Add and manage your gym's receptionists and trainers.
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-xl font-bold tracking-tight text-slate-100 sm:text-2xl">
+              Staff & Team
+            </h1>
+            <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+              {activeStaff.length} Active
+            </span>
+          </div>
+          <p className="mt-0.5 text-xs text-slate-400">
+            Manage receptionists, trainers, login credentials, and trainer-member assignments
           </p>
         </div>
+
+        <div className="flex items-center gap-2">
+          <Link
+            to="/settings"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-slate-900/85 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-white/20"
+          >
+            <ShieldCheck size={14} className="text-emerald-400" />
+            <span className="hidden sm:inline">Roles & Access</span>
+          </Link>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSuccess("");
+              setAddOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 shadow-sm shadow-emerald-500/20 transition hover:bg-emerald-400"
+          >
+            <Plus size={15} /> Add Staff
+          </button>
+        </div>
+      </header>
+
+      {/* 2. INTERACTIVE 4-CARD TEAM TELEMETRY STRIP */}
+      <section aria-label="Team overview" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <button
+          type="button"
+          onClick={() => setRoleFilter("all")}
+          className={`group rounded-xl border p-4 text-left transition ${
+            roleFilter === "all"
+              ? "border-emerald-500/45 bg-slate-900 ring-1 ring-emerald-500/20"
+              : "border-white/[0.07] bg-slate-900/80 hover:border-emerald-500/35"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Active Staff
+            </span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400">
+              <Users size={15} />
+            </span>
+          </div>
+          <p className="mt-2 text-2xl font-bold tabular-nums text-white">{activeStaff.length}</p>
+          <p className="mt-1 text-[11px] text-slate-400">Total active team accounts</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setRoleFilter("receptionist")}
+          className={`group rounded-xl border p-4 text-left transition ${
+            roleFilter === "receptionist"
+              ? "border-sky-500/45 bg-slate-900 ring-1 ring-sky-500/20"
+              : "border-white/[0.07] bg-slate-900/80 hover:border-sky-500/35"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Receptionists
+            </span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
+              <Headset size={15} />
+            </span>
+          </div>
+          <p className="mt-2 text-2xl font-bold tabular-nums text-sky-400">
+            {activeReceptionists}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-400">Front-desk & billing access</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setRoleFilter("trainer")}
+          className={`group rounded-xl border p-4 text-left transition ${
+            roleFilter === "trainer"
+              ? "border-violet-500/45 bg-slate-900 ring-1 ring-violet-500/20"
+              : "border-white/[0.07] bg-slate-900/80 hover:border-violet-500/35"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Trainers
+            </span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-violet-500/15 text-violet-300">
+              <Dumbbell size={15} />
+            </span>
+          </div>
+          <p className="mt-2 text-2xl font-bold tabular-nums text-violet-300">{activeTrainers}</p>
+          <p className="mt-1 text-[11px] text-slate-400">
+            {assignments.length} member{assignments.length === 1 ? "" : "s"} assigned
+          </p>
+        </button>
+
         <button
           type="button"
           onClick={() => {
-            setSuccess("");
-            setAddOpen(true);
+            toggleInvitations(true);
+            requestAnimationFrame(() => {
+              invitationsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            });
           }}
-          className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
+          className="group rounded-xl border border-white/[0.07] bg-slate-900/80 p-4 text-left transition hover:border-amber-500/35"
         >
-          <Plus size={16} /> Add staff
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Pending Invites
+            </span>
+            <div className="flex items-center gap-1">
+              <ArrowUpRight
+                size={13}
+                className="text-slate-500 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-amber-400"
+              />
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
+                <Mail size={15} />
+              </span>
+            </div>
+          </div>
+          <p className="mt-2 text-2xl font-bold tabular-nums text-amber-300">{pendingInvites}</p>
+          <p className="mt-1 text-[11px] text-slate-400">Click to view invitations</p>
         </button>
-      </div>
+      </section>
 
       {error && (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
-          {error}
-        </div>
-      )}
-      {success && (
-        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-300">
-          {success}
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-2.5 text-xs font-medium text-rose-200"
+        >
+          <span>{error}</span>
+          <button type="button" onClick={() => setError("")} className="p-1 hover:text-white">
+            <X size={14} />
+          </button>
         </div>
       )}
 
-      {/* Staff members: always open */}
-      <section className="bg-slate-800/50">
-        <div className="flex items-center justify-between gap-3 px-5 py-4">
-          <h2 className="flex items-center gap-3 text-lg font-semibold text-slate-100">
-            Staff members
-            <span className="rounded-full bg-slate-700/60 px-2 py-0.5 text-xs font-medium text-slate-300">
-              {activeCount}
-            </span>
-          </h2>
-          <button
-            type="button"
-            onClick={() => loadData()}
-            disabled={loading}
-            aria-label="Refresh staff list"
-            title="Refresh"
-            className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-50"
-          >
-            <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
+      {success && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs font-medium text-emerald-200"
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 size={14} className="shrink-0 text-emerald-400" />
+            {success}
+          </span>
+          <button type="button" onClick={() => setSuccess("")} className="p-1 hover:text-white">
+            <X size={14} />
           </button>
+        </div>
+      )}
+
+      {/* 3. STAFF DIRECTORY */}
+      <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-slate-900/80">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] px-5 py-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="mr-2 text-sm font-bold uppercase tracking-wider text-slate-200">
+              Staff Directory
+            </h2>
+
+            <div className="inline-flex flex-wrap rounded-xl border border-white/[0.07] bg-slate-950/75 p-1 text-xs">
+              {[
+                { id: "all", label: "All" },
+                { id: "receptionist", label: "Receptionists" },
+                { id: "trainer", label: "Trainers" },
+                { id: "revoked", label: "Revoked" },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setRoleFilter(t.id)}
+                  className={`rounded-lg px-2.5 py-1 font-semibold transition ${
+                    roleFilter === t.id
+                      ? "bg-emerald-500 text-slate-950"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <Search
+                size={13}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
+              />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search name or login ID..."
+                className="w-44 rounded-xl border border-white/10 bg-slate-950/75 py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder-slate-500 focus:border-emerald-500/50 focus:outline-none sm:w-56"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => loadData()}
+              disabled={loading}
+              aria-label="Refresh staff list"
+              title="Refresh"
+              className="rounded-xl border border-white/10 bg-slate-950/75 p-2 text-slate-400 transition hover:bg-white/5 hover:text-white disabled:opacity-50"
+            >
+              <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+            </button>
+          </div>
         </div>
 
         {loading ? (
-          <div className="space-y-3 px-5 pb-5">
+          <div className="space-y-3 p-5">
             {[0, 1, 2].map((row) => (
-              <div key={row} className="skeleton h-14 rounded-lg" />
+              <div key={row} className="skeleton h-14 rounded-xl" />
             ))}
           </div>
         ) : staff.length === 0 ? (
-          <div className="px-5 pb-8 pt-2 text-center text-slate-400">
-            <p>No staff yet.</p>
+          <div className="px-5 py-10 text-center text-xs text-slate-400">
+            <p className="text-sm font-semibold text-slate-200">No staff members yet</p>
+            <p className="mt-1">
+              Create instant logins for your front desk or invite trainers via email.
+            </p>
             <button
               type="button"
               onClick={() => setAddOpen(true)}
-              className="mt-3 inline-flex items-center gap-2 rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 hover:bg-slate-800"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
             >
-              <Plus size={15} /> Add your first staff member
+              <Plus size={14} /> Add First Staff Member
             </button>
           </div>
+        ) : filteredStaff.length === 0 ? (
+          <div className="px-5 py-8 text-center text-xs text-slate-400">
+            No staff accounts match your current filter.
+          </div>
         ) : (
-          <div className="overflow-x-auto border-t border-slate-700">
-            <table className="w-full min-w-[640px] text-left text-sm">
-              <thead className="text-slate-400">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[680px] text-left text-xs">
+              <thead className="border-b border-white/[0.07] text-[11px] uppercase tracking-wider text-slate-400">
                 <tr>
-                  <th className="px-5 py-3 font-medium">Staff member</th>
-                  <th className="px-3 py-3 font-medium">Role</th>
-                  <th className="px-3 py-3 font-medium">Status</th>
-                  <th className="px-3 py-3 font-medium">Last login</th>
-                  <th className="w-14 px-3 py-3" />
+                  <th className="px-5 py-3.5 font-semibold">Staff Member</th>
+                  <th className="px-3 py-3.5 font-semibold">Role</th>
+                  <th className="px-3 py-3.5 font-semibold">Scope / Workload</th>
+                  <th className="px-3 py-3.5 font-semibold">Status</th>
+                  <th className="px-3 py-3.5 font-semibold">Last Login</th>
+                  <th className="w-14 px-3 py-3.5" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-700/60">
-                {sortedStaff.map((member) => {
+              <tbody className="divide-y divide-white/[0.05]">
+                {filteredStaff.map((member) => {
                   const busy = actionId === `m-${member.id}`;
                   const otherRole = member.role === "trainer" ? "receptionist" : "trainer";
+                  const trainerMembers = assignmentsByTrainer[member.id] || [];
+
                   return (
-                    <tr key={member.id} className={member.is_active ? "" : "opacity-60"}>
-                      <td className="px-5 py-3">
+                    <tr
+                      key={member.id}
+                      className={`transition-colors hover:bg-white/[0.02] ${
+                        member.is_active ? "" : "opacity-55"
+                      }`}
+                    >
+                      <td className="px-5 py-3.5">
                         <div className="flex items-center gap-3">
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-semibold text-emerald-300">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-bold text-emerald-300 ring-1 ring-emerald-500/25">
                             {initials(member.full_name)}
                           </span>
                           <div className="min-w-0">
-                            <p className="truncate font-medium text-slate-100">
+                            <p className="truncate text-sm font-semibold text-slate-100">
                               {member.full_name}
                             </p>
-                            <p className="truncate text-xs text-slate-400">{member.email}</p>
+                            <p className="truncate text-[11px] text-slate-400">{member.email}</p>
                           </div>
                         </div>
                       </td>
-                      <td className="px-3 py-3">
+
+                      <td className="px-3 py-3.5">
                         <span
-                          className={`rounded-full px-2 py-1 text-xs ${
-                            ROLE_BADGE[member.role] || "bg-slate-700 text-slate-300"
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                            ROLE_BADGE[member.role] || "bg-slate-800 text-slate-300"
                           }`}
                         >
                           {ROLE_LABEL[member.role] || member.role}
                         </span>
                       </td>
-                      <td className="px-3 py-3">
+
+                      <td className="px-3 py-3.5">
+                        {member.role === "trainer" && member.is_active ? (
+                          <button
+                            type="button"
+                            onClick={() => setTrainerTarget(member)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition hover:border-violet-500/40 hover:text-violet-300"
+                          >
+                            <UserPlus size={12} className="text-violet-400" />
+                            {trainerMembers.length} assigned
+                          </button>
+                        ) : (
+                          <span className="text-slate-400">
+                            {member.role === "receptionist" ? "Front-desk permissions" : "—"}
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="px-3 py-3.5">
                         <span
-                          className={`rounded-full px-2 py-1 text-xs ${
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                             member.is_active
-                              ? "bg-emerald-500/10 text-emerald-400"
-                              : "bg-slate-700 text-slate-400"
+                              ? "bg-emerald-500/15 text-emerald-300"
+                              : "bg-slate-800 text-slate-400"
                           }`}
                         >
-                          {member.is_active ? "Active" : "Access revoked"}
+                          {member.is_active ? "Active" : "Revoked"}
                         </span>
                       </td>
-                      <td className="px-3 py-3 text-slate-300">{lastLogin(member.last_login)}</td>
-                      <td className="px-3 py-3 text-right">
+
+                      <td className="px-3 py-3.5 text-slate-300">{lastLogin(member.last_login)}</td>
+
+                      <td className="px-3 py-3.5 text-right">
                         {member.is_active && (
                           <RowMenu
                             label={`Actions for ${member.full_name}`}
                             disabled={busy}
                             items={[
+                              ...(member.role === "trainer"
+                                ? [
+                                    {
+                                      key: "assign",
+                                      label: "Manage assigned members",
+                                      Icon: UserCheck,
+                                      onClick: () => setTrainerTarget(member),
+                                    },
+                                  ]
+                                : []),
                               {
                                 key: "reset",
                                 label: "Reset password",
@@ -1125,67 +1416,119 @@ export default function Staff() {
         )}
       </section>
 
-      <p className="rounded-lg bg-slate-800/50 p-3 text-sm text-slate-400">
-        What each role can do is set by the owner in Settings, under Roles &amp; Access.
-      </p>
+      {/* Permission Hint Banner */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-slate-900/60 px-4 py-3 text-xs text-slate-400">
+        <span>
+          Role permissions (revenue visibility, plan editing, payment voiding) are configured by the owner.
+        </span>
+        <Link
+          to="/settings"
+          className="inline-flex items-center gap-1 font-semibold text-emerald-400 hover:text-emerald-300"
+        >
+          <Settings size={13} /> Configure Roles & Access →
+        </Link>
+      </div>
 
-      {/* Invitations */}
-      <Collapsible id="invitations" title="Invitations" count={invitations.length}>
-        {loading ? (
-          <p className="py-6 text-center text-slate-400">Loading invitations...</p>
-        ) : invitations.length === 0 ? (
-          <div className="rounded-xl border border-slate-800 p-6 text-center text-slate-400">
-            No invitations yet. Use Add staff, then Email invite.
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {invitations.map((invitation) => {
-              const isAccepted = Boolean(invitation.accepted_at);
-              const isExpired = !isAccepted && new Date(invitation.expires_at) <= new Date();
-              return (
-                <div
-                  key={invitation.id}
-                  className="flex flex-col justify-between gap-3 rounded-xl border border-slate-800 p-4 sm:flex-row sm:items-center"
-                >
-                  <div>
-                    <p className="font-medium text-slate-100">{invitation.email}</p>
-                    <p className="mt-1 text-xs capitalize text-slate-400">{invitation.role}</p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Expires: {formatDate(invitation.expires_at)}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={`rounded-full px-2 py-1 text-xs ${
-                        isAccepted
-                          ? "bg-emerald-500/10 text-emerald-400"
-                          : isExpired
-                            ? "bg-amber-500/10 text-amber-400"
-                            : "bg-blue-500/10 text-blue-400"
-                      }`}
+      {/* 4. INVITATIONS DRAWER */}
+      <section
+        ref={invitationsRef}
+        className="overflow-hidden rounded-2xl border border-white/[0.08] bg-slate-900/80 scroll-mt-20"
+      >
+        <h2>
+          <button
+            type="button"
+            onClick={() => toggleInvitations()}
+            aria-expanded={invitationsOpen}
+            className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition hover:bg-white/[0.02]"
+          >
+            <span className="flex items-center gap-2.5">
+              <Mail size={15} className="text-slate-400" />
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-200">
+                Email Invitations
+              </span>
+              <span className="rounded-full bg-white/[0.07] px-2 py-0.5 text-[11px] font-bold text-slate-300">
+                {invitations.length}
+              </span>
+            </span>
+            <ChevronDown
+              size={18}
+              className={`shrink-0 text-slate-400 transition-transform duration-200 ${
+                invitationsOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+        </h2>
+
+        {invitationsOpen && (
+          <div className="border-t border-white/[0.06] p-4 sm:p-5">
+            {loading ? (
+              <p className="py-4 text-center text-xs text-slate-400">Loading invitations...</p>
+            ) : invitations.length === 0 ? (
+              <div className="rounded-xl border border-white/[0.05] bg-slate-950/50 p-6 text-center text-xs text-slate-400">
+                No email invitations sent yet. Click <strong>Add Staff → Email Invite</strong> to send one.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {invitations.map((invitation) => {
+                  const isAccepted = Boolean(invitation.accepted_at);
+                  const isExpired = !isAccepted && new Date(invitation.expires_at) <= new Date();
+                  return (
+                    <div
+                      key={invitation.id}
+                      className="flex flex-col justify-between gap-3 rounded-xl border border-white/[0.06] bg-slate-950/60 p-3.5 sm:flex-row sm:items-center"
                     >
-                      {isAccepted ? "Accepted" : isExpired ? "Expired" : "Pending"}
-                    </span>
-                    {!isAccepted && (
-                      <button
-                        type="button"
-                        onClick={() => setConfirm({ kind: "invite", invitation })}
-                        disabled={actionId === `i-${invitation.id}`}
-                        className="text-sm text-red-400 hover:text-red-300 disabled:opacity-50"
-                      >
-                        {actionId === `i-${invitation.id}` ? "Working..." : "Revoke"}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-            <p className="text-xs text-slate-500">
-              {pending} pending · {accepted} accepted · {expired} expired
-            </p>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-semibold text-slate-100">{invitation.email}</p>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${
+                              ROLE_BADGE[invitation.role] || "bg-slate-800 text-slate-300"
+                            }`}
+                          >
+                            {invitation.role}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          {isAccepted
+                            ? `Accepted on ${formatDate(invitation.accepted_at)}`
+                            : `Expires: ${formatDate(invitation.expires_at)}`}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                            isAccepted
+                              ? "bg-emerald-500/15 text-emerald-300"
+                              : isExpired
+                                ? "bg-amber-500/15 text-amber-300"
+                                : "bg-sky-500/15 text-sky-300"
+                          }`}
+                        >
+                          {isAccepted ? "Accepted" : isExpired ? "Expired" : "Pending"}
+                        </span>
+                        {!isAccepted && (
+                          <button
+                            type="button"
+                            onClick={() => setConfirm({ kind: "invite", invitation })}
+                            disabled={actionId === `i-${invitation.id}`}
+                            className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
+                          >
+                            {actionId === `i-${invitation.id}` ? "Working..." : "Revoke"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+                <p className="pt-1 text-[11px] text-slate-500">
+                  {pendingInvites} pending · {acceptedInvites} accepted · {expiredInvites} expired
+                </p>
+              </div>
+            )}
           </div>
         )}
-      </Collapsible>
+      </section>
 
       {addOpen && (
         <AddStaffModal
@@ -1196,6 +1539,14 @@ export default function Staff() {
       )}
       {resetTarget && (
         <ResetPasswordModal person={resetTarget} onClose={() => setResetTarget(null)} />
+      )}
+      {trainerTarget && (
+        <TrainerMembersModal
+          trainer={trainerTarget}
+          assignments={assignmentsByTrainer[trainerTarget.id] || []}
+          onClose={() => setTrainerTarget(null)}
+          onChanged={() => loadData(true)}
+        />
       )}
       {confirmInfo && (
         <ConfirmModal

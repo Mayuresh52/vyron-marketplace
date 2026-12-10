@@ -96,7 +96,10 @@ class LoyaltyBase(TestCase):
             end_date=self.today + timedelta(days=plan.duration_days - 1),
         )
 
-    def checkin(self, member, override=True):
+    def checkin(self, member, override=False, plan=True):
+        # The expiry rule refuses members without a plan, so give one first.
+        if plan and not MemberSubscription.objects.filter(member=member).exists():
+            self.give_plan(member)
         return self.client.post(
             "/api/attendance/", {"member": member.id, "override": override}, format="json"
         )
@@ -324,13 +327,21 @@ class CheckInCpTests(LoyaltyBase):
         self.assertEqual(self.ledger(gym=self.gym_a).count(), 1)
 
     def test_override_check_in_still_earns_cp(self):
+        # An override only works for a plan that ended within the grace days.
+        self.gym_a.grace_days = 10
+        self.gym_a.save()
+        lapsed = self.give_plan(self.member_a)
+        MemberSubscription.objects.filter(pk=lapsed.pk).update(
+            start_date=self.today - timedelta(days=32),
+            end_date=self.today - timedelta(days=2),
+        )
         response = self.checkin(self.member_a, override=True)
         self.assertEqual(response.status_code, 201)
         self.assertTrue(response.json()["was_override"])
         self.assertEqual(self.balance(self.member_a), 10)
 
     def test_refused_check_in_gives_no_cp(self):
-        response = self.checkin(self.member_a, override=False)  # no plan
+        response = self.checkin(self.member_a, override=False, plan=False)  # no plan
         self.assertEqual(response.status_code, 409)
         self.assertEqual(self.balance(self.member_a), 0)
         self.assertEqual(self.ledger(gym=self.gym_a).count(), 0)
@@ -428,7 +439,13 @@ class PlanBonusTests(LoyaltyBase):
     def test_bonus_is_given_only_once_even_with_extra_payments(self):
         body = self.register(self.quarterly, pay="4000.00")
         member_id, sub_id = body["member"]["id"], body["subscription"]["id"]
-        self.pay(member_id, sub_id, "100.00")
+        # The API now refuses extra payments on a plan that is already fully paid.
+        extra = self.client.post(
+            "/api/payments/",
+            {"member": member_id, "subscription": sub_id, "amount": "100.00", "method": "cash"},
+            format="json",
+        )
+        self.assertEqual(extra.status_code, 400)
         self.assertEqual(self.balance(member_id), 200)
         self.assertEqual(self.ledger(gym=self.gym_a, source_type=Source.PLAN_BONUS).count(), 1)
 

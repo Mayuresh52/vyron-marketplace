@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
   AlertCircle,
   Bell,
@@ -235,6 +235,7 @@ function ProfileMenu() {
 export default function TopBar() {
   const { session, can } = useAuth();
   const { user, gym, role } = session;
+  const { pathname } = useLocation();
   const showBell = role === "owner" || role === "receptionist";
 
   return (
@@ -247,7 +248,7 @@ export default function TopBar() {
       <div className="ml-auto flex shrink-0 items-center gap-2">
         {showBell && (
           <>
-            {can("check_in") && (
+            {can("check_in") && pathname !== "/checkin" && (
               <Link
                 to="/checkin"
                 className="hidden shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-700 px-3 py-2 text-sm font-medium text-slate-200 transition-colors duration-150 hover:bg-slate-800 lg:flex"

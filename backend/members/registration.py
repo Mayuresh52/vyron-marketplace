@@ -7,6 +7,7 @@ from rest_framework import serializers
 from gyms.fields import GymScopedPrimaryKeyField
 from gyms.timeutils import gym_today
 from memberships.models import MemberSubscription, MembershipPlan
+from memberships.serializers import START_DAYS_AHEAD, START_DAYS_BACK
 from payments.models import Payment
 
 from .models import Member
@@ -37,12 +38,29 @@ class MemberRegistrationSerializer(serializers.Serializer):
         if not plan.is_active:
             raise serializers.ValidationError({"plan": "This plan is no longer on sale."})
 
-        start = attrs.get("start_date") or today
+        start = attrs.get("start_date")
+        if start is not None:
+            earliest = today - timedelta(days=START_DAYS_BACK)
+            latest = today + timedelta(days=START_DAYS_AHEAD)
+            if not earliest <= start <= latest:
+                raise serializers.ValidationError(
+                    {
+                        "start_date": (
+                            f"Start date must be within {START_DAYS_BACK} days in the "
+                            f"past and {START_DAYS_AHEAD} days ahead."
+                        )
+                    }
+                )
+        start = start or today
         attrs["start_date"] = start
         attrs["end_date"] = start + timedelta(days=plan.duration_days - 1)  # inclusive
 
         payment = attrs.get("payment")
         if payment:
+            if payment["amount"] > plan.price:
+                raise serializers.ValidationError(
+                    {"payment": {"amount": [f"Amount is more than the plan price (\u20b9{plan.price})."]}}
+                )
             paid_on = payment.get("paid_on") or today
             if paid_on > today:
                 raise serializers.ValidationError(
@@ -50,6 +68,7 @@ class MemberRegistrationSerializer(serializers.Serializer):
                 )
             payment["paid_on"] = paid_on
         return attrs
+
 
     def create(self, validated_data):
         try:

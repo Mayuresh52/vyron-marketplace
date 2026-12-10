@@ -1,20 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
-import { Camera, X } from "lucide-react";
+import { X } from "lucide-react";
 
 const PAUSE_MS = 3000; // after a scan, ignore the camera for a moment so one pass is never scanned twice
 const MAX_WIDTH = 640; // a smaller picture is enough for a QR and keeps the laptop cool
 
-// A "Scan with camera" button. Opens the webcam, reads GM- passes, and hands each code to onCode.
-export default function CameraScanner({ onCode }) {
-  const [open, setOpen] = useState(false);
+// Opens the webcam, reads GM- passes, and hands each code to onCode.
+// The page shows it when the camera icon in the search box is pressed.
+export default function CameraScanner({ onCode, onClose }) {
   const [error, setError] = useState("");
   const videoRef = useRef(null);
   const latest = useRef(onCode);
   latest.current = onCode; // always call the newest version without restarting the camera
 
   useEffect(() => {
-    if (!open) return undefined;
     let stream = null;
     let frame = 0;
     let stopped = false;
@@ -70,22 +69,7 @@ export default function CameraScanner({ onCode }) {
       cancelAnimationFrame(frame);
       if (stream) stream.getTracks().forEach((t) => t.stop()); // switches the camera light off
     };
-  }, [open]);
-
-  if (!open) {
-    return (
-      <button
-        onClick={() => {
-          setError("");
-          setOpen(true);
-        }}
-        className="inline-flex items-center gap-2 rounded-lg border border-slate-600 px-4 py-2 text-sm text-slate-200 hover:bg-slate-800"
-      >
-        <Camera size={16} />
-        Scan with camera
-      </button>
-    );
-  }
+  }, []);
 
   return (
     <div className="space-y-2 rounded-2xl bg-slate-800/50 p-3">
@@ -102,7 +86,7 @@ export default function CameraScanner({ onCode }) {
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-slate-400">Hold a member pass in front of the camera.</p>
         <button
-          onClick={() => setOpen(false)}
+          onClick={onClose}
           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 px-3 py-1.5 text-sm text-slate-300 hover:bg-slate-800"
         >
           <X size={14} /> Close camera

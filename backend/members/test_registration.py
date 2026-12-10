@@ -64,7 +64,7 @@ class RegisterMemberTests(TestCase):
 
     def test_registers_member_subscription_and_payment_together(self):
         response = self.register()
-        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.status_code, 201, response.json())
         body = response.json()
 
         self.assertEqual(body["member"]["phone"], "9876543210")
@@ -98,7 +98,7 @@ class RegisterMemberTests(TestCase):
     def test_partial_payment_is_allowed(self):
         response = self.register(payment={"amount": "500.00", "method": "cash"})
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(str(MemberSubscription.objects.get().price), "1500.00")        
+        self.assertEqual(str(MemberSubscription.objects.get().price), "1500.00")
         self.assertEqual(str(Payment.objects.get().amount), "500.00")
 
     def test_future_start_date_gives_upcoming_subscription(self):
@@ -197,6 +197,10 @@ class RegisterMemberTests(TestCase):
     def test_two_gyms_can_register_the_same_phone(self):
         Member.objects.create(gym=self.gym_a, full_name="Existing", phone="9876543210")
         self.client.force_login(self.owner_b)
-        response = self.register(plan=self.plan_b.id)
-        self.assertEqual(response.status_code, 201)
+        # Gym B's plan costs 999, and a payment can never be more than the price.
+        response = self.register(
+            plan=self.plan_b.id,
+            payment={"amount": "999.00", "method": "upi"},
+        )
+        self.assertEqual(response.status_code, 201, response.json())
         self.assertEqual(Member.objects.filter(phone="9876543210").count(), 2)

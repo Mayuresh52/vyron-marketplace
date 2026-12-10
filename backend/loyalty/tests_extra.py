@@ -257,7 +257,9 @@ class PaymentToastTests(LoyaltyBase):
         self.assertEqual(second.json()["loyalty"]["cp_balance"], 200)
 
         extra = self.post_payment(sub, "10.00")
-        self.assertEqual(extra.json()["loyalty"]["bonus_credited"], 0)
+        # The API refuses extra payments on a fully paid plan.
+        self.assertEqual(extra.status_code, 400)
+        self.assertEqual(self.balance(), 200)
 
     def test_payment_without_a_plan_reports_zero(self):
         response = self.post_payment(None, "300.00")

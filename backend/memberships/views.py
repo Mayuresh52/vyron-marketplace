@@ -1,18 +1,17 @@
-from rest_framework import status
-from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied
-from rest_framework.response import Response
 from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import Count, Q
+from rest_framework import status
+from rest_framework.decorators import action
+from rest_framework.response import Response
 
-from notifications.services import notify_owner
 from gyms.models import GymMembership
 from gyms.pagination import StandardPagination
 from gyms.tenancy import TenantModelViewSet
 from gyms.timeutils import gym_today
-
 from loyalty.services import refund_coupon, reverse_plan_bonus_if_unpaid
+from notifications.services import notify_owner
 
 from .models import MemberSubscription, MembershipPlan
 from .serializers import MembershipPlanSerializer, SubscriptionSerializer
@@ -42,6 +41,29 @@ class MembershipPlanViewSet(TenantModelViewSet):
     write_perm = "manage_plans"
     # Plans are deactivated (is_active), never deleted: sold subscriptions point to them.
     http_method_names = ["get", "post", "patch", "head", "options"]
+
+    def get_queryset(self):
+        today = gym_today(self.request.gym)
+        return (
+            super()
+            .get_queryset()
+            .annotate(
+                active_subscribers=Count(
+                    "subscriptions",
+                    filter=Q(
+                        subscriptions__is_cancelled=False,
+                        subscriptions__start_date__lte=today,
+                        subscriptions__end_date__gte=today,
+                    ),
+                    distinct=True,
+                ),
+                total_purchases=Count(
+                    "subscriptions",
+                    filter=Q(subscriptions__is_cancelled=False),
+                    distinct=True,
+                ),
+            )
+        )
 
     def _who(self):
         user = self.request.user
@@ -75,6 +97,8 @@ class MembershipPlanViewSet(TenantModelViewSet):
                         "plan_updated",
                         f'{self._who()} edited plan "{plan.name}": ' + ", ".join(parts),
                     )
+
+
 class SubscriptionViewSet(TenantModelViewSet):
     queryset = MemberSubscription.objects.select_related("member", "plan")
     serializer_class = SubscriptionSerializer

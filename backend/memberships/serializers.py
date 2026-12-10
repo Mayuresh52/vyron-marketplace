@@ -9,12 +9,27 @@ from members.models import Member
 
 from .models import MemberSubscription, MembershipPlan
 
+START_DAYS_BACK = 30  # a start date typed by staff may be this many days in the past
+START_DAYS_AHEAD = 365  # ... and this many days ahead
+
 
 class MembershipPlanSerializer(serializers.ModelSerializer):
+    active_subscribers = serializers.IntegerField(read_only=True, default=0)
+    total_purchases = serializers.IntegerField(read_only=True, default=0)
+
     class Meta:
         model = MembershipPlan
         # 'gym' is deliberately NOT listed: clients can never set or change it.
-        fields = ["id", "name", "duration_days", "price", "bonus_cp", "is_active"]
+        fields = [
+            "id",
+            "name",
+            "duration_days",
+            "price",
+            "bonus_cp",
+            "is_active",
+            "active_subscribers",
+            "total_purchases",
+        ]
 
     def validate_price(self, value):
         if value <= 0:
@@ -86,6 +101,20 @@ class SubscriptionSerializer(serializers.ModelSerializer):
 
         today = gym_today(gym)
         start = attrs.get("start_date")
+        if start is not None:
+            # Only a date typed by staff is limited. The automatic renewal date
+            # (the day after the current plan ends) is never blocked.
+            earliest = today - timedelta(days=START_DAYS_BACK)
+            latest = today + timedelta(days=START_DAYS_AHEAD)
+            if not earliest <= start <= latest:
+                raise serializers.ValidationError(
+                    {
+                        "start_date": (
+                            f"Start date must be within {START_DAYS_BACK} days in the "
+                            f"past and {START_DAYS_AHEAD} days ahead."
+                        )
+                    }
+                )
         if start is None:
             # Renewal rule: start the day after the latest running or upcoming
             # subscription ends, otherwise start today.

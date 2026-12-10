@@ -115,3 +115,29 @@ class ExtraStatisticsTests(TestCase):
         self.assertEqual(body["retention"]["members_at_start"], 0)
         self.assertEqual(body["membership_growth"]["new_members"], 0)
         self.assertIsNone(body["revenue_growth"]["percent"])
+def test_plan_breakdown_and_weekday_hours(self):
+        m1 = self.member(1)
+        m2 = self.member(2)
+        quarterly = MembershipPlan.objects.create(
+            gym=self.gym_a, name="Quarterly", duration_days=90, price="4000.00"
+        )
+        s1 = self.sub(m1, -5, 24, price="1500.00")
+        s2 = MemberSubscription.objects.create(
+            gym=self.gym_a,
+            member=m2,
+            plan=quarterly,
+            plan_name="Quarterly",
+            price=Decimal("4000.00"),
+            start_date=self.today - timedelta(days=2),
+            end_date=self.today + timedelta(days=87),
+        )
+        self.pay(m1, "1500.00", sub=s1)
+        self.pay(m2, "3000.00", sub=s2)
+        self.pay(m2, "1000.00", sub=s2, void=True)
+
+        body = self.body()
+        plans = {p["plan_name"]: p for p in body["plan_breakdown"]}
+        self.assertEqual(Decimal(str(plans["Quarterly"]["collected"])), Decimal("3000.00"))
+        self.assertEqual(Decimal(str(plans["Monthly"]["collected"])), Decimal("1500.00"))
+        self.assertEqual(len(body["weekday_hours"]), 7)
+        self.assertEqual(len(body["weekday_hours"][0]), 24)        

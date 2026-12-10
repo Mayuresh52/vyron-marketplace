@@ -68,6 +68,7 @@ class MemberSerializer(serializers.ModelSerializer):
             state = "expired"
         return {
             "plan_name": latest.plan_name,
+            "start_date": latest.start_date.isoformat(),
             "end_date": latest.end_date.isoformat(),
             "days_left": (latest.end_date - today).days,
             "status": state,

@@ -177,9 +177,41 @@ class StatisticsView(APIView):
         growth_pct = (
             round(float((revenue_total - prev_total) * 100 / prev_total), 1) if prev_total else None
         )
+# Revenue & subscriptions sold by plan (void payments & cancelled plans excluded).
+        plan_sales = {}
+        for sub in started.select_related("plan"):
+            pid = sub.plan_id
+            entry = plan_sales.setdefault(
+                pid,
+                {
+                    "plan_id": pid,
+                    "plan_name": sub.plan_name,
+                    "subscriptions": 0,
+                    "billed": Decimal("0.00"),
+                    "collected": Decimal("0.00"),
+                },
+            )
+            entry["subscriptions"] += 1
+            entry["billed"] += sub.price
+            entry["collected"] += min(sub.paid_amount, sub.price)
 
+        plan_breakdown = sorted(
+            plan_sales.values(),
+            key=lambda r: (r["collected"], r["billed"], r["subscriptions"]),
+            reverse=True,
+        )
+
+        # 7x24 attendance matrix (Monday=0 .. Sunday=6) in the gym's local timezone.
+        matrix = [[0] * 24 for _ in range(7)]
+        for ts in Attendance.objects.filter(
+            gym=gym, date__gte=date_from, date__lte=date_to
+        ).values_list("checked_in_at", flat=True):
+            local_dt = ts.astimezone(tz)
+            matrix[local_dt.weekday()][local_dt.hour] += 1
         return Response(
             {
+                "plan_breakdown": plan_breakdown,
+                "weekday_hours": matrix,                
                 "date_from": date_from.isoformat(),
                 "date_to": date_to.isoformat(),
                 "group": group,

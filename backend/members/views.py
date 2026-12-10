@@ -21,9 +21,11 @@ from payments.models import Payment
 from memberships.serializers import SubscriptionSerializer
 from payments.serializers import PaymentSerializer
 
+from .birthdays import born_today
 from .models import Member
 from loyalty.services import coupon_preview, plan_bonus_credited, spend_coupon_cp
 
+from .activity import MemberActivityMixin
 from .registration import MemberRegistrationSerializer
 from .serializers import MemberSerializer
 
@@ -36,7 +38,7 @@ class MemberPagination(PageNumberPagination):
     max_page_size = 100
 
 
-class MemberViewSet(TenantModelViewSet):
+class MemberViewSet(MemberActivityMixin, TenantModelViewSet):
     queryset = Member.objects.all()
     serializer_class = MemberSerializer
     pagination_class = MemberPagination
@@ -68,7 +70,7 @@ class MemberViewSet(TenantModelViewSet):
             queryset = queryset.filter(is_active=(is_active == "true"))
 
         queryset = self.filter_by_status(queryset)
-        queryset = self.filter_by_dues(queryset)
+        queryset = born_today(self.filter_by_dues(queryset), self.request)
         queryset = self.apply_sort(queryset)
 
         return queryset
@@ -77,7 +79,7 @@ class MemberViewSet(TenantModelViewSet):
         queryset = queryset.prefetch_related("subscriptions__payments")
         if wanted is None:
             wanted = self.request.query_params.get("status")
-        if wanted not in ("active", "expiring", "expired", "no_plan"):
+        if wanted not in ("active", "upcoming", "expiring", "expired", "no_plan"):
             return queryset
         today = gym_today(self.request.gym)
         live = MemberSubscription.objects.filter(member=OuterRef("pk"), is_cancelled=False)
@@ -90,6 +92,10 @@ class MemberViewSet(TenantModelViewSet):
         if wanted == "expiring":  # ends within 7 days, and no longer plan bought
             return queryset.filter(
                 latest_end__gte=today, latest_end__lte=today + timedelta(days=7)
+            )
+        if wanted == "upcoming":  # something is bought, but nothing is running yet
+            return queryset.filter(has_active=False).filter(
+                Exists(live.filter(start_date__gt=today))
             )
         if wanted == "expired":
             return queryset.filter(latest_end__lt=today)
@@ -118,10 +124,11 @@ class MemberViewSet(TenantModelViewSet):
         """Numbers shown inside the filter pills on the Members page."""
         active = self.get_queryset().filter(is_active=True)
         data = {
-            "all": active.count(),
+            "all": active.count(), "birthday": born_today(active, request, True).count(),
             "active": self.filter_by_status(active, "active").count(),
             "expiring": self.filter_by_status(active, "expiring").count(),
             "expired": self.filter_by_status(active, "expired").count(),
+            "upcoming": self.filter_by_status(active, "upcoming").count(),
             "no_plan": self.filter_by_status(active, "no_plan").count(),
             "deactivated": self.get_queryset().filter(is_active=False).count(),
         }

@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowDown, ArrowUp, ArrowUpDown, MessageCircle, MoreHorizontal, Zap } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  MessageCircle,
+  MoreHorizontal,
+  UserCheck,
+  Zap,
+} from "lucide-react";
 import { api, errorText } from "../api";
 import { useAuth } from "../AuthContext";
 import { formatDate, formatMoney } from "../format";
@@ -70,6 +78,7 @@ function Dues({ member }) {
     </span>
   );
 }
+
 function CpPill({ member }) {
   if (typeof member.cp_balance !== "number") return null;
   return (
@@ -85,6 +94,7 @@ function CpPill({ member }) {
     </span>
   );
 }
+
 function reminderMessage(member, gymName) {
   const sub = member.current_subscription;
   const due = Number(member.pending_due || 0);
@@ -295,13 +305,13 @@ const PAGE_SIZE = 25;
 export default function Members() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { session } = useAuth();
+  const { session, can } = useAuth();
   const role = session.role;
   const canDesk = role !== "trainer";
   const gymName = session.gym ? session.gym.name : "our gym";
 
   // A success message passed from the "new member" page.
-  const [notice] = useState(location.state?.notice ?? "");
+  const [notice, setNotice] = useState(location.state?.notice ?? "");
   useEffect(() => {
     if (location.state?.notice) {
       navigate(location.pathname, { replace: true, state: null }); // show it once
@@ -320,6 +330,7 @@ export default function Members() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [reload, setReload] = useState(0);
 
   // Wait until the person stops typing before searching.
@@ -405,9 +416,33 @@ export default function Members() {
     setError("");
     try {
       await api(`/members/${member.id}/`, { method: "PATCH", body: { is_active: active } });
+      setNotice(active ? `${member.full_name} reactivated.` : `${member.full_name} deactivated.`);
       setReload((n) => n + 1);
     } catch (err) {
       setError(errorText(err));
+    }
+  }
+
+  async function bulkReactivate() {
+    const targets = selectedList.filter((m) => !m.is_active);
+    if (targets.length === 0) return;
+    setError("");
+    setBulkBusy(true);
+    try {
+      await Promise.all(
+        targets.map((m) => api(`/members/${m.id}/`, { method: "PATCH", body: { is_active: true } }))
+      );
+      setSelected({});
+      setNotice(
+        targets.length === 1
+          ? `${targets[0].full_name} reactivated.`
+          : `${targets.length} members reactivated.`
+      );
+      setReload((n) => n + 1);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBulkBusy(false);
     }
   }
 
@@ -416,6 +451,7 @@ export default function Members() {
   const visibleFilters = FILTERS.filter((f) => canDesk || !f.deskOnly);
   const birthdayMode = filter === "birthday";
   const selectedList = Object.values(selected);
+  const inactiveSelectedCount = selectedList.filter((m) => !m.is_active).length;
   const selectedOnPage = members.filter((m) => selected[m.id]).length;
   const allOnPageSelected = members.length > 0 && selectedOnPage === members.length;
   const someOnPageSelected = selectedOnPage > 0 && !allOnPageSelected;
@@ -468,10 +504,25 @@ export default function Members() {
       {canDesk && selectedList.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm">
           <span className="font-medium text-emerald-400">{selectedList.length} selected</span>
+          {can("add_members") && inactiveSelectedCount > 0 && (
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={bulkReactivate}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-slate-900 hover:bg-emerald-400 disabled:opacity-50"
+            >
+              <UserCheck size={15} />
+              {bulkBusy ? "Reactivating..." : `Reactivate (${inactiveSelectedCount})`}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setQueue(selectedList)}
-            className="rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-slate-900 hover:bg-emerald-400"
+            className={`rounded-lg px-3 py-1.5 font-semibold ${
+              can("add_members") && inactiveSelectedCount > 0
+                ? "border border-emerald-500/40 bg-slate-900/70 text-emerald-300 hover:bg-slate-800"
+                : "bg-emerald-500 text-slate-900 hover:bg-emerald-400"
+            }`}
           >
             {birthdayMode ? "🎂 Send birthday wishes" : "WhatsApp reminders"}
           </button>

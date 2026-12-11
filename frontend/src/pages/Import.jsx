@@ -282,6 +282,26 @@ export default function Import() {
     };
   }, []);
 
+  const filteredRows = useMemo(() => {
+    if (!batch?.rows) return [];
+    const q = rowSearch.trim().toLowerCase();
+    return batch.rows.filter((row) => {
+      if (filter === "valid" && !OK_STATUSES.includes(row.status)) return false;
+      if (filter === "invalid" && row.status !== "invalid") return false;
+      if (filter === "duplicate" && row.status !== "duplicate" && row.status !== "skipped")
+        return false;
+      if (filter === "problems" && OK_STATUSES.includes(row.status)) return false;
+
+      if (q) {
+        const name = (row.data?.full_name || "").toLowerCase();
+        const phone = (row.data?.phone || "").toLowerCase();
+        const plan = (row.data?.plan_name || "").toLowerCase();
+        return name.includes(q) || phone.includes(q) || plan.includes(q);
+      }
+      return true;
+    });
+  }, [batch, filter, rowSearch]);
+
   function copyText(text, label) {
     navigator.clipboard?.writeText(text).catch(() => {});
     setCopiedCol(label);
@@ -627,25 +647,6 @@ export default function Import() {
   // ---- Stage 2 & 3: Validation Preview or Completed Summary ------------
   const completed = batch.status === "completed";
   const warningCount = batch.rows.filter((row) => row.warnings.length > 0).length;
-
-  const filteredRows = useMemo(() => {
-    const q = rowSearch.trim().toLowerCase();
-    return batch.rows.filter((row) => {
-      if (filter === "valid" && !OK_STATUSES.includes(row.status)) return false;
-      if (filter === "invalid" && row.status !== "invalid") return false;
-      if (filter === "duplicate" && row.status !== "duplicate" && row.status !== "skipped")
-        return false;
-      if (filter === "problems" && OK_STATUSES.includes(row.status)) return false;
-
-      if (q) {
-        const name = (row.data?.full_name || "").toLowerCase();
-        const phone = (row.data?.phone || "").toLowerCase();
-        const plan = (row.data?.plan_name || "").toLowerCase();
-        return name.includes(q) || phone.includes(q) || plan.includes(q);
-      }
-      return true;
-    });
-  }, [batch.rows, filter, rowSearch]);
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">

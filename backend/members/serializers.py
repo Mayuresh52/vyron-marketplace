@@ -77,7 +77,9 @@ class MemberSerializer(serializers.ModelSerializer):
     def validate_phone(self, value):
         cleaned = clean_phone(value)
         if not PHONE_PATTERN.match(cleaned):
-            raise serializers.ValidationError("Enter a valid phone number.")
+            raise serializers.ValidationError(
+                "Enter a 10-digit mobile number starting with 6, 7, 8 or 9."
+            )
 
         # Duplicate check inside the CURRENT gym only.
         gym = self.context["request"].gym

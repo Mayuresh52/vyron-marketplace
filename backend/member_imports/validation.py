@@ -1,4 +1,3 @@
-
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -20,6 +19,7 @@ METHODS = {
 DATE_FORMATS = ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y")
 DATE_HINT = "a date such as 2026-11-30 or 30-11-2026"
 MAX_AMOUNT = Decimal("100000000")
+MAX_FUTURE_DAYS = 365
 
 
 def _blank(value):
@@ -118,8 +118,8 @@ def _person(record, today, errors):
     }
 
 
-def _membership(record, plans, errors, warnings):
-    """Return (subscription_or_None, parsed_start_date_or_None)."""
+def _membership(record, plans, today, errors, warnings):
+    """Return (subscription_or_None, parsed_start_date_or_None, matched_plan_or_None)."""
     plan_name = _text(record.get("membership_plan"))
     start_raw, end_raw = record.get("start_date"), record.get("end_date")
     errors_before = len(errors)
@@ -135,6 +135,9 @@ def _membership(record, plans, errors, warnings):
         start = _parse_date(start_raw)
         if start is None:
             errors.append(f"start_date must be {DATE_HINT}.")
+        elif start > today + timedelta(days=MAX_FUTURE_DAYS):
+            errors.append(f"start_date cannot be more than {MAX_FUTURE_DAYS} days in the future.")
+
     if not _blank(end_raw):
         end = _parse_date(end_raw)
         if end is None:
@@ -153,10 +156,10 @@ def _membership(record, plans, errors, warnings):
     elif clean and (plan_name or not _blank(start_raw) or not _blank(end_raw)):
         # Never create a membership from incomplete information.
         warnings.append("Membership not created: both membership_plan and start_date are needed.")
-    return subscription, start
+    return subscription, start, plan
 
 
-def _payment(record, start, today, errors):
+def _payment(record, start, plan, today, errors):
     raw = record.get("amount_paid")
     if _blank(raw):
         return None
@@ -174,6 +177,9 @@ def _payment(record, start, today, errors):
         return None
     if amount >= MAX_AMOUNT:
         errors.append("amount_paid is too large.")
+        return None
+    if plan is not None and amount > plan.price:
+        errors.append(f"amount_paid ({amount}) cannot exceed the plan price ({plan.price}).")
         return None
 
     method = METHODS.get(_text(record.get("payment_method")).casefold())
@@ -199,8 +205,8 @@ def validate_rows(gym, rows, today):
     for row_number, record in rows:
         errors, warnings = [], []
         person = _person(record, today, errors)
-        subscription, start = _membership(record, plans, errors, warnings)
-        payment = _payment(record, start, today, errors)
+        subscription, start, plan = _membership(record, plans, today, errors, warnings)
+        payment = _payment(record, start, plan, today, errors)
 
         status = "invalid" if errors else "valid"
         if status == "valid":

@@ -24,6 +24,7 @@ import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import ChangePassword from "./pages/ChangePassword";
 import LandingPage from "./pages/LandingPage";
+import FeedbackPage from "./pages/FeedbackPage";
 
 const FRONT_DESK = ["owner", "receptionist"];
 const MEMBER_READ = ["owner", "receptionist", "trainer"];
@@ -83,6 +84,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/feedback" element={<FeedbackPage />} />
       <Route path="/register" element={<Register />} />
       <Route path="/receipt/:token" element={<Receipt />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />

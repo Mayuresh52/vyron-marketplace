@@ -7,7 +7,7 @@ import Field from "../components/Field";
 import PaymentFields from "../components/PaymentFields";
 import SelectField from "../components/SelectField";
 import { formatDate, formatMoney } from "../format";
-import { FileText, MessageCircle } from "lucide-react";
+import { FileText, MessageCircle, Pencil, UserCheck } from "lucide-react";
 import { receiptWhatsappLink } from "../receipt";
 import EmailReceiptButton from "../components/EmailReceiptButton";
 import MemberPassButton from "../components/MemberPassButton";
@@ -23,12 +23,126 @@ const STATUS_STYLE = {
   expired: "bg-slate-700 text-slate-400",
   cancelled: "bg-red-500/20 text-red-400",
 };
+
+function initials(name) {
+  const letters = (name || "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("");
+  return letters || "?";
+}
+
 function renewMessage(result) {
   let text = "New subscription added.";
   const l = result.loyalty;
   if (l && l.cp_spent > 0) text += ` ${l.cp_spent} CP used for a ${formatMoney(l.discount)} discount.`;
   if (l && l.bonus_credited > 0) text += ` +${l.bonus_credited} CP credited.`;
   return text;
+}
+
+function EditMemberPanel({ member, onDone, onCancel }) {
+  const [form, setForm] = useState({
+    full_name: member.full_name || "",
+    phone: member.phone || "",
+    email: member.email || "",
+    gender: member.gender || "",
+    date_of_birth: member.date_of_birth || "",
+    address: member.address || "",
+    emergency_contact: member.emergency_contact || "",
+  });
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const set = (name) => (e) => setForm((cur) => ({ ...cur, [name]: e.target.value }));
+
+  async function submit(event) {
+    event.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      await api(`/members/${member.id}/`, {
+        method: "PATCH",
+        body: {
+          full_name: form.full_name.trim(),
+          phone: form.phone.trim(),
+          email: form.email.trim(),
+          gender: form.gender,
+          date_of_birth: form.date_of_birth || null,
+          address: form.address.trim(),
+          emergency_contact: form.emergency_contact.trim(),
+        },
+      });
+      onDone("Member details updated.");
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4 rounded-2xl bg-slate-800/50 p-4">
+      <div className="flex items-center justify-between">
+        <h2 className="font-semibold">Edit member details</h2>
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={busy}
+          className="text-sm text-slate-400 hover:text-slate-200 disabled:opacity-50"
+        >
+          Cancel
+        </button>
+      </div>
+
+      {error && <p className="text-sm text-red-400">{error}</p>}
+
+      <Field label="Full name" required value={form.full_name} onChange={set("full_name")} />
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Phone" type="tel" required value={form.phone} onChange={set("phone")} />
+        <Field label="Email (optional)" type="email" value={form.email} onChange={set("email")} />
+        <SelectField label="Gender (optional)" value={form.gender} onChange={set("gender")}>
+          <option value="">—</option>
+          <option value="male">Male</option>
+          <option value="female">Female</option>
+          <option value="other">Other</option>
+        </SelectField>
+        <Field
+          label="Date of birth (optional)"
+          type="date"
+          max={new Date().toISOString().slice(0, 10)}
+          value={form.date_of_birth}
+          onChange={set("date_of_birth")}
+        />
+      </div>
+
+      <Field label="Address (optional)" value={form.address} onChange={set("address")} />
+      <Field
+        label="Emergency contact (optional)"
+        value={form.emergency_contact}
+        onChange={set("emergency_contact")}
+      />
+
+      <div className="flex flex-wrap gap-3">
+        <button
+          type="submit"
+          disabled={busy}
+          className="rounded-lg bg-emerald-500 px-4 py-2 font-semibold text-slate-900 hover:bg-emerald-400 disabled:opacity-50"
+        >
+          {busy ? "Saving..." : "Save changes"}
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={busy}
+          className="rounded-lg border border-slate-600 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
 }
 
 function CouponPicker({ member, plan, couponId, setCouponId, pay, setPay, payEnabled }) {
@@ -115,10 +229,11 @@ function CouponPicker({ member, plan, couponId, setCouponId, pay, setPay, payEna
     </div>
   );
 }
+
 function RenewPanel({ member, plans, onDone }) {
   const [planId, setPlanId] = useState("");
   const [startDate, setStartDate] = useState("");
-  const [couponId, setCouponId] = useState("");  
+  const [couponId, setCouponId] = useState("");
   const [payEnabled, setPayEnabled] = useState(true);
   const [pay, setPay] = useState({ amount: "", method: "cash", reference: "" });
   const [error, setError] = useState("");
@@ -137,7 +252,7 @@ function RenewPanel({ member, plans, onDone }) {
     setBusy(true);
     const body = { plan: Number(planId) };
     if (startDate) body.start_date = startDate;
-    if (couponId) body.reward_tier = Number(couponId);    
+    if (couponId) body.reward_tier = Number(couponId);
     if (payEnabled && pay.amount) {
       body.payment = { amount: pay.amount, method: pay.method, reference: pay.reference.trim() };
     }
@@ -175,8 +290,16 @@ function RenewPanel({ member, plans, onDone }) {
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
           />
-         <CouponPicker member={member} plan={plans.find((p) => String(p.id) === planId)} couponId={couponId} setCouponId={setCouponId} pay={pay} setPay={setPay} payEnabled={payEnabled} />
-         <label className="flex items-center gap-2 text-sm text-slate-300">      
+          <CouponPicker
+            member={member}
+            plan={plans.find((p) => String(p.id) === planId)}
+            couponId={couponId}
+            setCouponId={setCouponId}
+            pay={pay}
+            setPay={setPay}
+            payEnabled={payEnabled}
+          />
+          <label className="flex items-center gap-2 text-sm text-slate-300">
             <input
               type="checkbox"
               checked={payEnabled}
@@ -200,7 +323,8 @@ function RenewPanel({ member, plans, onDone }) {
 
 function PayPanel({ member, subscriptions, onDone, defaultSub = "", defaultAmount = "" }) {
   const [pay, setPay] = useState({ amount: defaultAmount, method: "cash", reference: "" });
-  const [subscriptionId, setSubscriptionId] = useState(defaultSub);  const [paidOn, setPaidOn] = useState("");
+  const [subscriptionId, setSubscriptionId] = useState(defaultSub);
+  const [paidOn, setPaidOn] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -219,7 +343,12 @@ function PayPanel({ member, subscriptions, onDone, defaultSub = "", defaultAmoun
     try {
       const created = await api("/payments/", { method: "POST", body });
       const sub = subscriptions.find((s) => s.id === created.subscription);
-      onDone(created.loyalty && created.loyalty.bonus_credited > 0 ? `Full payment cleared! +${created.loyalty.bonus_credited} CP credited to ${member.full_name}.` : "Payment recorded.", { payment: created, planName: sub ? sub.plan_name : "" });
+      onDone(
+        created.loyalty && created.loyalty.bonus_credited > 0
+          ? `Full payment cleared! +${created.loyalty.bonus_credited} CP credited to ${member.full_name}.`
+          : "Payment recorded.",
+        { payment: created, planName: sub ? sub.plan_name : "" }
+      );
     } catch (err) {
       setError(errorText(err));
       setBusy(false);
@@ -261,6 +390,7 @@ function PayPanel({ member, subscriptions, onDone, defaultSub = "", defaultAmoun
     </form>
   );
 }
+
 function TrainerPanel({ member }) {
   const [assignment, setAssignment] = useState(undefined); // undefined = loading
   const [trainers, setTrainers] = useState([]);
@@ -337,7 +467,12 @@ function TrainerPanel({ member }) {
         <p className="text-slate-400">No trainers yet. Invite one on the Staff page.</p>
       ) : (
         <form onSubmit={assign} className="space-y-3">
-          <SelectField label="Assign a trainer" required value={trainerId} onChange={(e) => setTrainerId(e.target.value)}>
+          <SelectField
+            label="Assign a trainer"
+            required
+            value={trainerId}
+            onChange={(e) => setTrainerId(e.target.value)}
+          >
             <option value="">Choose a trainer</option>
             {trainers.map((t) => (
               <option key={t.id} value={t.id}>
@@ -357,6 +492,7 @@ function TrainerPanel({ member }) {
     </section>
   );
 }
+
 function ReceiptBar({ member, gymName, info, onClose }) {
   const { payment, planName } = info;
   const wa = receiptWhatsappLink({
@@ -480,7 +616,6 @@ export default function MemberDetail() {
   const routerLocation = useLocation();
 
   const { session, can } = useAuth();
-  const isOwner = session.role === "owner";
   const canDesk = session.role !== "trainer"; // owner or receptionist
 
   const [member, setMember] = useState(null);
@@ -495,7 +630,8 @@ export default function MemberDetail() {
   );
   const [panel, setPanel] = useState(
     searchParams.get("pay") ? "pay" : searchParams.get("renew") ? "renew" : null
-  ); // "renew" | "pay" | null
+  ); // "renew" | "pay" | "edit" | null
+  const [reactivating, setReactivating] = useState(false);
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
@@ -531,6 +667,22 @@ export default function MemberDetail() {
     setReload((n) => n + 1);
   }
 
+  async function reactivateMember() {
+    setError("");
+    setReactivating(true);
+    try {
+      await api(`/members/${member.id}/`, {
+        method: "PATCH",
+        body: { is_active: true },
+      });
+      refresh(`${member.full_name} has been reactivated.`);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setReactivating(false);
+    }
+  }
+
   async function cancelSubscription(sub) {
     const label = `${sub.plan_name} (${formatDate(sub.start_date)} to ${formatDate(sub.end_date)})`;
     if (!window.confirm(`Cancel ${label}?`)) return;
@@ -542,6 +694,7 @@ export default function MemberDetail() {
       setError(errorText(err));
     }
   }
+
   async function makeReceipt(payment) {
     setError("");
     try {
@@ -581,6 +734,12 @@ export default function MemberDetail() {
     return <p className="text-slate-400">{error || "Loading..."}</p>;
   }
 
+  const profileMeta = [
+    member.gender ? member.gender[0].toUpperCase() + member.gender.slice(1) : null,
+    member.date_of_birth ? `DOB: ${formatDate(member.date_of_birth)}` : null,
+    member.emergency_contact ? `Emergency: ${member.emergency_contact}` : null,
+  ].filter(Boolean);
+
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <Link to="/members" className="text-sm text-slate-400 hover:underline">
@@ -588,26 +747,67 @@ export default function MemberDetail() {
       </Link>
 
       <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-emerald-400">{member.full_name}</h1>
-          <p className="text-slate-400">
-            {member.phone}
-            {member.email ? ` · ${member.email}` : ""}
-          </p>
+        <div className="flex items-center gap-3.5">
+          <div
+            aria-hidden="true"
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/15 text-base font-bold text-emerald-300"
+          >
+            {initials(member.full_name)}
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold text-emerald-400">{member.full_name}</h1>
+            <p className="text-slate-400">
+              {member.phone}
+              {member.email ? ` · ${member.email}` : ""}
+            </p>
+            {profileMeta.length > 0 && (
+              <p className="mt-0.5 text-xs text-slate-500">{profileMeta.join(" · ")}</p>
+            )}
+          </div>
         </div>
-        <span
-          className={`rounded-full px-2 py-0.5 text-xs ${
-            member.is_active ? "bg-emerald-500/20 text-emerald-400" : "bg-slate-700 text-slate-400"
-          }`}
-        >
-          {member.is_active ? "Active" : "Deactivated"}
-        </span>
+
+        <div className="flex items-center gap-2">
+          {can("add_members") && (
+            <button
+              type="button"
+              onClick={() => setPanel(panel === "edit" ? null : "edit")}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                panel === "edit"
+                  ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
+                  : "border-slate-700 text-slate-300 hover:bg-slate-800"
+              }`}
+            >
+              <Pencil size={13} />
+              Edit details
+            </button>
+          )}
+          <span
+            className={`rounded-full px-2.5 py-1 text-xs ${
+              member.is_active ? "bg-emerald-500/20 text-emerald-400" : "bg-slate-700 text-slate-400"
+            }`}
+          >
+            {member.is_active ? "Active" : "Deactivated"}
+          </span>
+        </div>
       </header>
-{canDesk && <MemberRank key={reload} memberId={member.id} />}
-<MemberActivity memberId={member.id} />
-{canDesk && <MemberPassButton member={member} />}
-      {can("add_members") && <MemberCardBox member={member} onChange={() => setReload((n) => n + 1)} />}  
-      {notice && <p className="rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-400">{notice}</p>}
+
+      {panel === "edit" && can("add_members") && (
+        <EditMemberPanel
+          member={member}
+          onDone={(msg) => refresh(msg)}
+          onCancel={() => setPanel(null)}
+        />
+      )}
+
+      {canDesk && <MemberRank key={reload} memberId={member.id} />}
+      <MemberActivity memberId={member.id} />
+      {canDesk && <MemberPassButton member={member} />}
+      {can("add_members") && (
+        <MemberCardBox member={member} onChange={() => setReload((n) => n + 1)} />
+      )}
+      {notice && (
+        <p className="rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-400">{notice}</p>
+      )}
       {receiptInfo && (
         <ReceiptBar
           member={member}
@@ -623,13 +823,25 @@ export default function MemberDetail() {
       {canDesk && (
         <>
           <div className="flex flex-wrap gap-3">
-            {member.is_active && (
+            {member.is_active ? (
               <button
                 onClick={() => setPanel(panel === "renew" ? null : "renew")}
                 className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-emerald-400"
               >
                 New plan / renewal
               </button>
+            ) : (
+              can("add_members") && (
+                <button
+                  type="button"
+                  onClick={reactivateMember}
+                  disabled={reactivating}
+                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  <UserCheck size={16} />
+                  {reactivating ? "Reactivating..." : "Reactivate member"}
+                </button>
+              )
             )}
             <button
               onClick={() => setPanel(panel === "pay" ? null : "pay")}
@@ -640,7 +852,7 @@ export default function MemberDetail() {
           </div>
           {!member.is_active && (
             <p className="text-sm text-amber-400">
-              Reactivate this member from the Members list before selling a new plan.
+              This member is deactivated. Reactivate them before selling a new plan.
             </p>
           )}
 
@@ -691,14 +903,15 @@ export default function MemberDetail() {
                       >
                         {sub.status}
                       </span>
-                      {can("void_payments") && (sub.status === "active" || sub.status === "upcoming") && (
-                        <button
-                          onClick={() => cancelSubscription(sub)}
-                          className="text-sm text-slate-400 hover:text-red-400"
-                        >
-                          Cancel
-                        </button>
-                      )}
+                      {can("void_payments") &&
+                        (sub.status === "active" || sub.status === "upcoming") && (
+                          <button
+                            onClick={() => cancelSubscription(sub)}
+                            className="text-sm text-slate-400 hover:text-red-400"
+                          >
+                            Cancel
+                          </button>
+                        )}
                     </div>
                   </li>
                 ))}
@@ -718,7 +931,11 @@ export default function MemberDetail() {
                     className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-800/50 p-4"
                   >
                     <div>
-                      <p className={`font-semibold ${payment.is_void ? "text-slate-500 line-through" : ""}`}>
+                      <p
+                        className={`font-semibold ${
+                          payment.is_void ? "text-slate-500 line-through" : ""
+                        }`}
+                      >
                         {formatMoney(payment.amount)}
                       </p>
                       <p className="text-sm text-slate-400">
@@ -729,7 +946,9 @@ export default function MemberDetail() {
                         payment={payment}
                         member={member}
                         gymName={session.gym ? session.gym.name : ""}
-                        planName={(subs.results.find((s) => s.id === payment.subscription) || {}).plan_name}
+                        planName={
+                          (subs.results.find((s) => s.id === payment.subscription) || {}).plan_name
+                        }
                         onMake={() => makeReceipt(payment)}
                       />
                       {payment.is_void && (

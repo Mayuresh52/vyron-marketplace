@@ -2,8 +2,9 @@ from django.contrib.auth import authenticate, login, logout
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from rest_framework import status
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from gyms.access import effective_permissions
@@ -54,25 +55,30 @@ class CsrfView(APIView):
 class LoginView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
 
     def post(self, request):
         email = str(request.data.get("email", "")).strip().lower()
         password = request.data.get("password", "")
         role = request.data.get("role")  # optional safety check, never a permission
-        # authenticate() returns None for a wrong password OR an inactive user.
         user = authenticate(request, username=email, password=password)
 
         if role is None:
             message = "Invalid email or password."
         else:
-            # One generic message for a wrong password OR a wrong role,
-            # so nobody can learn which role an email belongs to.
             message = "Wrong login ID, password or role."
 
         if user is None:
             return Response({"detail": message}, status=status.HTTP_400_BAD_REQUEST)
 
         payload = build_session_payload(user)
+        if payload["gym"] is None:
+            return Response(
+                {"detail": "Your account is not active in any gym. Contact your gym owner."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         if role is not None and payload["role"] != role:
             return Response({"detail": message}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -81,7 +87,6 @@ class LoginView(APIView):
 
 
 class LogoutView(APIView):
-    # Default auth (session + CSRF check) and IsAuthenticated apply here.
     def post(self, request):
         logout(request)
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -89,4 +94,11 @@ class LogoutView(APIView):
 
 class MeView(APIView):
     def get(self, request):
-        return Response(build_session_payload(request.user))
+        payload = build_session_payload(request.user)
+        if payload["gym"] is None:
+            logout(request)
+            return Response(
+                {"detail": "No active gym membership."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return Response(payload)

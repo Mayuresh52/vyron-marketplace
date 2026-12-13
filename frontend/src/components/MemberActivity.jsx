@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { formatDate } from "../format";
 
-// Add n days to a YYYY-MM-DD string without involving the browser's time zone.
 function addDays(iso, n) {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -43,7 +42,7 @@ export default function MemberActivity({ memberId }) {
     };
   }, [memberId]);
 
-  if (failed) return null; // a nice extra: never break the member page because of it
+  if (failed) return null;
   if (!data) return <div className="skeleton h-40" />;
 
   const checked = new Set(data.dates);
@@ -55,7 +54,7 @@ export default function MemberActivity({ memberId }) {
     <section className="space-y-4 rounded-2xl bg-slate-800/50 p-5">
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-lg font-semibold text-slate-100">Check-in activity</h2>
-        <p className="text-xs text-slate-500">Last {data.weeks} weeks · hover a square for the date</p>
+        <p className="text-xs text-slate-500">Last {data.weeks} weeks {"\u00b7"} hover a square for the date</p>
       </div>
 
       <div className="overflow-x-auto pb-1">
@@ -64,13 +63,13 @@ export default function MemberActivity({ memberId }) {
             <div key={week[0]} className="flex flex-col gap-1">
               {week.map((iso) => {
                 if (iso > data.today) {
-                  return <span key={iso} className="h-3.5 w-3.5" />; // days that have not happened yet
+                  return <span key={iso} className="h-3.5 w-3.5" />;
                 }
                 const done = checked.has(iso);
                 return (
                   <span
                     key={iso}
-                    title={`${weekday(iso)}, ${formatDate(iso)} · ${done ? "Checked in" : "No check-in"}`}
+                    title={`${weekday(iso)}, ${formatDate(iso)} \u00b7 ${done ? "Checked in" : "No check-in"}`}
                     className={`h-3.5 w-3.5 rounded-[3px] ${
                       done ? "bg-emerald-500" : "bg-slate-700/60"
                     } ${iso === data.today ? "ring-1 ring-emerald-300" : ""}`}

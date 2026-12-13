@@ -32,7 +32,10 @@ export default function NewMember() {
     let cancelled = false;
     api("/plans/")
       .then((all) => {
-        if (!cancelled) setPlans(all.filter((plan) => plan.is_active));
+        if (!cancelled) {
+          const list = Array.isArray(all) ? all : all?.results || [];
+          setPlans(list.filter((plan) => plan.is_active));
+        }
       })
       .catch((err) => {
         if (!cancelled) setError(errorText(err));
@@ -49,7 +52,14 @@ export default function NewMember() {
     const planId = event.target.value;
     setForm({ ...form, plan: planId });
     const plan = plans.find((p) => String(p.id) === planId);
-    if (plan) setPayment((current) => ({ ...current, amount: plan.price }));
+    if (plan) {
+      const isFree = Number(plan.price) === 0;
+      setPayment((current) => ({
+        ...current,
+        enabled: !isFree,
+        amount: isFree ? "" : plan.price,
+      }));
+    }
   }
 
   async function handleSubmit(event) {
@@ -70,7 +80,7 @@ export default function NewMember() {
       plan: Number(form.plan),
     };
     if (form.start_date) body.start_date = form.start_date;
-    if (payment.enabled && payment.amount) {
+    if (payment.enabled && Number(payment.amount) > 0) {
       body.payment = {
         amount: payment.amount,
         method: payment.method,
@@ -130,7 +140,7 @@ export default function NewMember() {
               <Field label="Phone" type="tel" required value={form.phone} onChange={set("phone")} />
               <Field label="Email (optional)" type="email" value={form.email} onChange={set("email")} />
               <SelectField label="Gender (optional)" value={form.gender} onChange={set("gender")}>
-                <option value="">—</option>
+                <option value="">{"\u2014"}</option>
                 <option value="male">Male</option>
                 <option value="female">Female</option>
                 <option value="other">Other</option>
@@ -157,7 +167,8 @@ export default function NewMember() {
               <option value="">Choose a plan</option>
               {(plans ?? []).map((plan) => (
                 <option key={plan.id} value={plan.id}>
-                  {plan.name} · {plan.duration_days} days · {formatMoney(plan.price)}
+                  {plan.name} {"\u00b7"} {plan.duration_days} days {"\u00b7"}{" "}
+                  {Number(plan.price) === 0 ? "Free" : formatMoney(plan.price)}
                 </option>
               ))}
             </SelectField>
@@ -181,7 +192,7 @@ export default function NewMember() {
             {payment.enabled && (
               <div className="grid gap-4 sm:grid-cols-3">
                 <Field
-                  label="Amount (₹)"
+                  label="Amount (\u20b9)"
                   type="number"
                   min="0.01"
                   step="0.01"

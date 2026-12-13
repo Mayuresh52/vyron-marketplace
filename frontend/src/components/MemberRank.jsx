@@ -11,9 +11,7 @@ export default function MemberRank({ memberId }) {
       .then((d) => {
         if (!cancelled) setInfo(d);
       })
-      .catch(() => {
-        // The badge is a bonus; the profile works without it.
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -39,7 +37,8 @@ export default function MemberRank({ memberId }) {
           {info.rank ? `${info.rank.name} rank` : "No rank yet"}
         </p>
         <p className="text-sm text-slate-400">
-          {info.earned.toLocaleString("en-IN")} CP earned in total · {info.cp_balance.toLocaleString("en-IN")} CP to spend
+          {info.earned.toLocaleString("en-IN")} CP earned in total {"\u00b7"}{" "}
+          {info.cp_balance.toLocaleString("en-IN")} CP to spend
         </p>
         <div className="h-2 w-full max-w-xs overflow-hidden rounded-full bg-slate-700">
           <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />

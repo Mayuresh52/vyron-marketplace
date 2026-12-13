@@ -5,10 +5,11 @@ import {
   Bell,
   ChevronDown,
   Dumbbell,
-  Gift,  
+  Gift,
   Hourglass,
   KeyRound,
   LogOut,
+  UserCheck,
   UserPlus,
   Wallet,
   Plus,
@@ -23,12 +24,14 @@ import ThemePicker from "./ThemePicker";
 const KIND = {
   expired: { icon: AlertCircle, tone: "bg-rose-500/15 text-rose-400" },
   expiring: { icon: Hourglass, tone: "bg-violet-500/15 text-violet-400" },
+  checkin: { icon: UserCheck, tone: "bg-sky-500/15 text-sky-400" },
   payment: { icon: Wallet, tone: "bg-emerald-500/15 text-emerald-400" },
   new_member: { icon: UserPlus, tone: "bg-amber-500/15 text-amber-400" },
-  reward: { icon: Gift, tone: "bg-yellow-500/15 text-yellow-400" },  
+  reward: { icon: Gift, tone: "bg-yellow-500/15 text-yellow-400" },
 };
 
 const METHOD = { cash: "Cash", upi: "UPI", bank_transfer: "Bank transfer" };
+const CHECKIN_METHOD = { manual: "Manual check-in", qr: "QR pass", card: "RFID card", device: "Device" };
 
 function initials(name) {
   return (name || "?").split(" ").filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("");
@@ -39,10 +42,24 @@ function describe(a) {
     return { title: `${a.full_name}'s plan expired`, sub: `${a.plan_name} ended ${formatDate(a.end_date)}` };
   }
   if (a.kind === "expiring") {
-    return { title: `${a.full_name}'s plan ends in ${a.days_left} days`, sub: `${a.plan_name} · ${formatDate(a.end_date)}` };
+    return { title: `${a.full_name}'s plan ends in ${a.days_left} days`, sub: `${a.plan_name} \u00b7 ${formatDate(a.end_date)}` };
+  }
+  if (a.kind === "reward") {
+    const label = a.tier_name ? `${a.tier_name} (${a.cp_required} CP)` : `${a.cp_required} CP reward`;
+    return {
+      title: `${a.full_name} unlocked a reward`,
+      sub: `${label} \u00b7 ${a.cp_balance} CP available`,
+    };
+  }
+  if (a.kind === "checkin") {
+    const cp = a.cp_earned > 0 ? ` \u00b7 +${a.cp_earned} CP` : "";
+    return {
+      title: `${a.full_name} checked in`,
+      sub: `${CHECKIN_METHOD[a.method] || "Check-in"}${cp}`,
+    };
   }
   if (a.kind === "payment") {
-    return { title: `${formatMoney(a.amount)} received`, sub: `${a.full_name} · ${METHOD[a.method] || a.method}` };
+    return { title: `${formatMoney(a.amount)} received`, sub: `${a.full_name} \u00b7 ${METHOD[a.method] || a.method}` };
   }
   return { title: "New member joined", sub: a.full_name };
 }
@@ -63,7 +80,6 @@ function saveSeen(key, ids) {
   }
 }
 
-// Closes a popup when you click outside it or press Escape.
 function useOutside(ref, onOutside) {
   useEffect(() => {
     const click = (e) => {
@@ -82,6 +98,7 @@ function useOutside(ref, onOutside) {
 }
 
 function AlertsBell({ storageKey }) {
+  const { pathname } = useLocation();
   const [items, setItems] = useState([]);
   const [seen, setSeen] = useState(() => loadSeen(storageKey));
   const [open, setOpen] = useState(false);
@@ -93,17 +110,20 @@ function AlertsBell({ storageKey }) {
     function load() {
       api("/reports/alerts/")
         .then((data) => {
-          if (!cancelled) setItems(data.results);
+          if (!cancelled) setItems(data.results || []);
         })
         .catch(() => {});
     }
     load();
-    const timer = setInterval(load, 60000);
+    window.addEventListener("gym:alerts-refresh", load);
+    const intervalMs = pathname === "/checkin" ? 5000 : 30000;
+    const timer = setInterval(load, intervalMs);
     return () => {
       cancelled = true;
+      window.removeEventListener("gym:alerts-refresh", load);
       clearInterval(timer);
     };
-  }, []);
+  }, [pathname]);
 
   const unread = items.filter((a) => !seen.includes(a.id));
 
@@ -113,10 +133,20 @@ function AlertsBell({ storageKey }) {
     saveSeen(storageKey, next);
   }
 
+  function handleToggle() {
+    const next = !open;
+    setOpen(next);
+    if (next) {
+      api("/reports/alerts/")
+        .then((data) => setItems(data.results || []))
+        .catch(() => {});
+    }
+  }
+
   return (
     <div ref={box} className="relative">
       <button
-        onClick={() => setOpen((v) => !v)}
+        onClick={handleToggle}
         aria-label="Notifications"
         className="relative rounded-xl border border-slate-700 p-2.5 text-slate-300 transition-colors duration-150 hover:bg-slate-800"
       >
@@ -148,7 +178,8 @@ function AlertsBell({ storageKey }) {
           ) : (
             <ul className="max-h-96 divide-y divide-slate-800 overflow-y-auto border-t border-slate-800">
               {items.map((a) => {
-                const { icon: Icon, tone } = KIND[a.kind];
+                const entry = KIND[a.kind] || KIND.new_member;
+                const Icon = entry.icon;
                 const text = describe(a);
                 const isNew = !seen.includes(a.id);
                 return (
@@ -161,7 +192,7 @@ function AlertsBell({ storageKey }) {
                       }}
                       className="flex items-start gap-3 px-4 py-3 transition-colors duration-150 hover:bg-slate-800"
                     >
-                      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${tone}`}>
+                      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${entry.tone}`}>
                         <Icon size={18} />
                       </span>
                       <span className="min-w-0 flex-1">
@@ -239,7 +270,7 @@ export default function TopBar() {
   const showBell = role === "owner" || role === "receptionist";
 
   return (
-    <div className="sticky top-0 z-20 flex items-center justify-between gap-3 h-14 border-b border-white/[0.06] bg-slate-900/90. px-4 backdrop-blur md:px-6">
+    <div className="sticky top-0 z-20 flex items-center justify-between gap-3 h-14 border-b border-white/[0.06] bg-slate-900/90 px-4 backdrop-blur md:px-6">
       <span className="flex items-center gap-2 font-bold text-emerald-400 md:hidden">
         <Dumbbell size={20} />
         {gym ? gym.name : ""}

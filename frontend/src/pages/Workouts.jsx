@@ -2,10 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
-  Dumbbell,
-  Flame,
   GripVertical,
-  Layers,
   Link2,
   MessageCircle,
   Plus,
@@ -33,6 +30,250 @@ const TONE = {
   Cardio: "bg-cyan-500/15 text-cyan-300",
   "Full body": "bg-slate-500/20 text-slate-300",
 };
+
+const ART_STYLE = {
+  biceps: {
+    wrap: "border-violet-500/25 bg-violet-500/10 text-violet-300",
+    glow: "from-violet-500/10 via-transparent to-transparent",
+  },
+  abs: {
+    wrap: "border-orange-500/25 bg-orange-500/10 text-orange-300",
+    glow: "from-orange-500/10 via-transparent to-transparent",
+  },
+  legs: {
+    wrap: "border-emerald-500/25 bg-emerald-500/10 text-emerald-300",
+    glow: "from-emerald-500/10 via-transparent to-transparent",
+  },
+  chest: {
+    wrap: "border-rose-500/25 bg-rose-500/10 text-rose-300",
+    glow: "from-rose-500/10 via-transparent to-transparent",
+  },
+  shoulders: {
+    wrap: "border-amber-500/25 bg-amber-500/10 text-amber-300",
+    glow: "from-amber-500/10 via-transparent to-transparent",
+  },
+  cardio: {
+    wrap: "border-cyan-500/25 bg-cyan-500/10 text-cyan-300",
+    glow: "from-cyan-500/10 via-transparent to-transparent",
+  },
+  fullbody: {
+    wrap: "border-emerald-500/25 bg-emerald-500/10 text-emerald-300",
+    glow: "from-emerald-500/10 via-transparent to-transparent",
+  },
+};
+
+function MuscleIllustration({ type = "fullbody", className = "h-10 w-10" }) {
+  switch (type) {
+    case "biceps":
+      return (
+        <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+          {/* Flexed Bicep & Forearm */}
+          <path
+            d="M15 46C12 41 12 33 17 28C20 25 24 24 27 25C29 20 34 17 39 18C44 19 47 23 47 28C47 32 45 35 42 37L46 43C48 46 46 50 42 50H23C19 50 17 48 15 46Z"
+            fill="currentColor"
+            fillOpacity="0.16"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Bicep Peak Contour */}
+          <path
+            d="M27 26C30 22 37 22 40 27C42 30 40 34 36 35"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+          {/* Clenched Fist */}
+          <rect
+            x="43"
+            y="14"
+            width="10"
+            height="9"
+            rx="4"
+            fill="currentColor"
+            fillOpacity="0.24"
+            stroke="currentColor"
+            strokeWidth="2.2"
+          />
+          <path
+            d="M44 23L42 31"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+
+    case "abs":
+      return (
+        <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+          {/* Torso V-Taper Outline */}
+          <path
+            d="M18 12L21 48C21.5 51 24 53 27 53H37C40 53 42.5 51 43 48L46 12"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+          {/* Linea Alba Center Line */}
+          <path
+            d="M32 15V49"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeOpacity="0.65"
+          />
+          {/* 6-Pack Rectus Abdominis Blocks */}
+          <rect x="24" y="16" width="6.5" height="7.5" rx="2.5" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.9" />
+          <rect x="33.5" y="16" width="6.5" height="7.5" rx="2.5" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.9" />
+          <rect x="24.5" y="26" width="6" height="7.5" rx="2.5" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.9" />
+          <rect x="33.5" y="26" width="6" height="7.5" rx="2.5" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.9" />
+          <rect x="25" y="36" width="5.5" height="8" rx="2.5" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.9" />
+          <rect x="33.5" y="36" width="5.5" height="8" rx="2.5" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.9" />
+        </svg>
+      );
+
+    case "legs":
+      return (
+        <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+          {/* Athletic Quads & Calves */}
+          <path
+            d="M19 12H45L43 31C42.5 34 40 36 39 39L41 52H34L32 37L30 52H23L25 39C24 36 21.5 34 21 31L19 12Z"
+            fill="currentColor"
+            fillOpacity="0.16"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          {/* Quad Tear-Drop Muscle Lines */}
+          <path
+            d="M25 17C24 23 24.5 28 27 31"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M39 17C40 23 39.5 28 37 31"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+
+    case "chest":
+      return (
+        <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+          {/* Pectorals & Barbell */}
+          <path
+            d="M12 18H52"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+          <rect x="9" y="13" width="4" height="10" rx="1.5" fill="currentColor" />
+          <rect x="51" y="13" width="4" height="10" rx="1.5" fill="currentColor" />
+          {/* Left & Right Pecs */}
+          <path
+            d="M16 28C16 25 19 24 23 24H30V36C30 39 27 41 23 41C18 41 16 37 16 32V28Z"
+            fill="currentColor"
+            fillOpacity="0.2"
+            stroke="currentColor"
+            strokeWidth="2.1"
+          />
+          <path
+            d="M48 28C48 25 45 24 41 24H34V36C34 39 37 41 41 41C46 41 48 37 48 32V28Z"
+            fill="currentColor"
+            fillOpacity="0.2"
+            stroke="currentColor"
+            strokeWidth="2.1"
+          />
+        </svg>
+      );
+
+    case "shoulders":
+      return (
+        <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+          {/* Deltoid Caps & Upper Traps */}
+          <path
+            d="M24 18L32 14L40 18"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M22 20C15 21 12 27 14 35C15 38 18 39 20 37L23 26"
+            fill="currentColor"
+            fillOpacity="0.2"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M42 20C49 21 52 27 50 35C49 38 46 39 44 37L41 26"
+            fill="currentColor"
+            fillOpacity="0.2"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M23 24L26 48H38L41 24"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+
+    case "cardio":
+      return (
+        <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+          {/* Heart & ECG Pulse */}
+          <path
+            d="M32 50C32 50 13 38 13 24C13 18 17.5 14 23 14C26.8 14 30 16.1 32 19.2C34 16.1 37.2 14 41 14C46.5 14 51 18 51 24C51 38 32 50 32 50Z"
+            fill="currentColor"
+            fillOpacity="0.16"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M18 30H25L28 23L33 37L36 28H46"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+
+    default:
+      return (
+        <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+          {/* Heavy Dumbbell & Power Crest */}
+          <rect x="11" y="21" width="5" height="22" rx="2" fill="currentColor" fillOpacity="0.25" stroke="currentColor" strokeWidth="2.1" />
+          <rect x="17" y="17" width="6" height="30" rx="2.5" fill="currentColor" fillOpacity="0.25" stroke="currentColor" strokeWidth="2.1" />
+          <path d="M23 32H41" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" />
+          <rect x="41" y="17" width="6" height="30" rx="2.5" fill="currentColor" fillOpacity="0.25" stroke="currentColor" strokeWidth="2.1" />
+          <rect x="48" y="21" width="5" height="22" rx="2" fill="currentColor" fillOpacity="0.25" stroke="currentColor" strokeWidth="2.1" />
+        </svg>
+      );
+  }
+}
+
+function artForMuscles(muscles) {
+  const set = new Set(muscles || []);
+  if (set.has("Legs") && set.has("Core")) return "abs";
+  if (set.has("Legs")) return "legs";
+  if (set.has("Core") && !set.has("Chest") && !set.has("Back")) return "abs";
+  if (set.has("Biceps")) return "biceps";
+  if (set.has("Chest")) return "chest";
+  if (set.has("Shoulders")) return "shoulders";
+  if (set.has("Cardio")) return "cardio";
+  return "fullbody";
+}
 
 const LIBRARY = {
   Chest: [
@@ -151,6 +392,7 @@ const TEMPLATES = [
   {
     key: "brosplit",
     category: "splits",
+    art: "biceps",
     name: "Classic Bro Split (5-Day)",
     subtitle: "Body-Part Hypertrophy · Intermediate",
     goal: "Muscle Gain",
@@ -198,6 +440,7 @@ const TEMPLATES = [
   {
     key: "cardio",
     category: "cardio",
+    art: "cardio",
     name: "HIIT & Cardio Conditioning Session",
     subtitle: "Endurance & Fat Burn · All Levels",
     goal: "Fat Loss",
@@ -218,6 +461,7 @@ const TEMPLATES = [
   {
     key: "chest_triceps",
     category: "focus",
+    art: "chest",
     name: "Chest & Triceps Hypertrophy",
     subtitle: "Upper Push Focus · Intermediate",
     goal: "Muscle Gain",
@@ -237,6 +481,7 @@ const TEMPLATES = [
   {
     key: "back_biceps",
     category: "focus",
+    art: "biceps",
     name: "Back & Biceps Mass Builder",
     subtitle: "Upper Pull Focus · Intermediate",
     goal: "Muscle Gain",
@@ -256,6 +501,7 @@ const TEMPLATES = [
   {
     key: "shoulders_abs",
     category: "focus",
+    art: "abs",
     name: "Shoulders & Abs Sculpt",
     subtitle: "Delts & Core Definition · All Levels",
     goal: "General Fitness",
@@ -276,6 +522,7 @@ const TEMPLATES = [
   {
     key: "legs_abs",
     category: "focus",
+    art: "abs",
     name: "Legs & Abs Power Session",
     subtitle: "Lower Body & Core · Intermediate",
     goal: "Strength",
@@ -296,6 +543,7 @@ const TEMPLATES = [
   {
     key: "ppl",
     category: "splits",
+    art: "shoulders",
     name: "Push / Pull / Legs (6-Day Split)",
     subtitle: "High-Volume Hypertrophy · Intermediate",
     goal: "Muscle Gain",
@@ -308,6 +556,7 @@ const TEMPLATES = [
   {
     key: "upperlower",
     category: "splits",
+    art: "fullbody",
     name: "Upper / Lower Strength (4-Day)",
     subtitle: "Strength Progression · Intermediate",
     goal: "Strength",
@@ -348,6 +597,7 @@ const TEMPLATES = [
   {
     key: "beginner",
     category: "splits",
+    art: "legs",
     name: "Beginner Full-Body Circuit (3-Day)",
     subtitle: "Fat Loss & Foundation · Beginner",
     goal: "Fat Loss",
@@ -379,6 +629,7 @@ const TEMPLATES = [
   {
     key: "core",
     category: "cardio",
+    art: "abs",
     name: "Core & Functional Conditioning",
     subtitle: "Athletic & Mobility · 45 mins",
     goal: "General Fitness",
@@ -689,39 +940,48 @@ function AssignModal({ plan, onClose, onDone }) {
 
 function RoutineCard({ plan, canWrite, gymName, onEdit, onToggle, onAssign }) {
   const s = summary(plan);
+  const artKey = artForMuscles(s.focus);
+  const artTheme = ART_STYLE[artKey] || ART_STYLE.fullbody;
   const share = `https://wa.me/?text=${encodeURIComponent(planText(plan, gymName))}`;
   return (
     <li className="space-y-3 rounded-2xl border border-white/[0.07] bg-slate-800/50 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1.5">
-          <p className="text-lg font-semibold">{plan.name}</p>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            {plan.goal && (
-              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-400">
-                {plan.goal}
-              </span>
-            )}
-            {plan.difficulty && (
-              <span className="rounded-full bg-slate-700 px-2 py-0.5 text-slate-300">
-                {plan.difficulty}
-              </span>
-            )}
-            {!plan.is_active && (
-              <span className="rounded-full bg-slate-700 px-2 py-0.5 text-slate-400">
-                Archived
-              </span>
-            )}
+        <div className="flex items-start gap-3.5">
+          <div
+            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border ${artTheme.wrap}`}
+          >
+            <MuscleIllustration type={artKey} className="h-9 w-9" />
           </div>
-          <p className="text-sm text-slate-400">
-            {s.days} Day{s.days === 1 ? "" : "s"} · {s.exercises} Exercises · ~{s.minutes}{" "}
-            mins/session
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {s.focus.map((m) => (
-              <span key={m} className={`rounded-full px-2 py-0.5 text-[11px] ${TONE[m]}`}>
-                {m}
-              </span>
-            ))}
+          <div className="space-y-1.5">
+            <p className="text-lg font-semibold">{plan.name}</p>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {plan.goal && (
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-400">
+                  {plan.goal}
+                </span>
+              )}
+              {plan.difficulty && (
+                <span className="rounded-full bg-slate-700 px-2 py-0.5 text-slate-300">
+                  {plan.difficulty}
+                </span>
+              )}
+              {!plan.is_active && (
+                <span className="rounded-full bg-slate-700 px-2 py-0.5 text-slate-400">
+                  Archived
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-slate-400">
+              {s.days} Day{s.days === 1 ? "" : "s"} · {s.exercises} Exercises · ~{s.minutes}{" "}
+              mins/session
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {s.focus.map((m) => (
+                <span key={m} className={`rounded-full px-2 py-0.5 text-[11px] ${TONE[m]}`}>
+                  {m}
+                </span>
+              ))}
+            </div>
           </div>
         </div>
         <div className="flex items-center gap-2 text-sm text-slate-400">
@@ -825,21 +1085,31 @@ function Templates({ heading, busyKey, onAdd, onCustomise }) {
           const muscles = [
             ...new Set(t.days.flatMap((d) => d.items.map((i) => i.muscle)).filter(Boolean)),
           ].slice(0, 4);
+          const artKey = t.art || artForMuscles(muscles);
+          const artTheme = ART_STYLE[artKey] || ART_STYLE.fullbody;
 
           return (
             <div
               key={t.key}
-              className="flex flex-col justify-between space-y-3.5 rounded-2xl border border-white/[0.07] bg-slate-800/50 p-4 transition hover:border-emerald-500/35"
+              className={`group relative flex flex-col justify-between space-y-3.5 overflow-hidden rounded-2xl border border-white/[0.07] bg-gradient-to-br ${artTheme.glow} bg-slate-800/55 p-4 transition hover:border-emerald-500/35`}
             >
-              <div className="space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="font-bold text-slate-100">{t.name}</p>
+              <div className="space-y-2.5">
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-start gap-3">
+                    <div
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-transform duration-200 group-hover:scale-105 ${artTheme.wrap}`}
+                    >
+                      <MuscleIllustration type={artKey} className="h-8 w-8" />
+                    </div>
+                    <div>
+                      <p className="font-bold leading-snug text-slate-100">{t.name}</p>
+                      <p className="mt-0.5 text-xs text-slate-400">{t.subtitle}</p>
+                    </div>
+                  </div>
                   <span className="shrink-0 rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold text-slate-300">
                     {t.days.length}d · {totalExercises} ex
                   </span>
                 </div>
-
-                <p className="text-xs text-slate-400">{t.subtitle}</p>
 
                 <div className="flex flex-wrap gap-1.5 pt-0.5">
                   {muscles.map((m) => (

@@ -33,7 +33,7 @@ function RequireAuth({ children }) {
   const { session, loading } = useAuth();
 
   if (loading) return <p className="p-8 text-slate-400">Loading...</p>;
-  if (!session) return <Navigate to="/login" replace />;
+  if (!session || !session.gym) return <Navigate to="/login" replace />;
 
   return children;
 }
@@ -42,7 +42,7 @@ function HomeGate() {
   const { session, loading } = useAuth();
 
   if (loading) return <p className="p-8 text-slate-400">Loading...</p>;
-  if (!session) return <LandingPage />;
+  if (!session || !session.gym) return <LandingPage />;
 
   return <Layout />;
 }
@@ -50,7 +50,7 @@ function HomeGate() {
 function RequireRole({ roles, children }) {
   const { session } = useAuth();
 
-  if (!roles.includes(session.role)) {
+  if (!session || !roles.includes(session.role)) {
     return <p className="text-slate-400">You do not have access to this page.</p>;
   }
 

@@ -23,11 +23,13 @@ def describe_changes(old, plan):
     """What actually changed, in words. Empty list means nothing changed."""
     parts = []
     if old["name"] != plan.name:
-        parts.append(f'name "{old["name"]}" → "{plan.name}"')
+        parts.append(f'name "{old["name"]}" \u2192 "{plan.name}"')
     if old["duration_days"] != plan.duration_days:
-        parts.append(f'duration {old["duration_days"]} → {plan.duration_days} days')
+        parts.append(f'duration {old["duration_days"]} \u2192 {plan.duration_days} days')
     if Decimal(str(old["price"])) != Decimal(str(plan.price)):
-        parts.append(f'price ₹{Decimal(str(old["price"])):.2f} → ₹{Decimal(str(plan.price)):.2f}')
+        parts.append(
+            f'price \u20b9{Decimal(str(old["price"])):.2f} \u2192 \u20b9{Decimal(str(plan.price)):.2f}'
+        )
     if old["is_active"] != plan.is_active:
         parts.append("activated" if plan.is_active else "deactivated")
     return parts
@@ -37,9 +39,7 @@ class MembershipPlanViewSet(TenantModelViewSet):
     queryset = MembershipPlan.objects.all()
     serializer_class = MembershipPlanSerializer
     read_perm = ("manage_plans", "add_members", "collect_payments")
-    # Receptionists may add and edit plans; the owner is notified (see below).
     write_perm = "manage_plans"
-    # Plans are deactivated (is_active), never deleted: sold subscriptions point to them.
     http_method_names = ["get", "post", "patch", "head", "options"]
 
     def get_queryset(self):
@@ -78,7 +78,7 @@ class MembershipPlanViewSet(TenantModelViewSet):
                     self.request.user,
                     "plan_created",
                     f'{self._who()} created plan "{plan.name}": '
-                    f"{plan.duration_days} days, ₹{Decimal(str(plan.price)):.2f}",
+                    f"{plan.duration_days} days, \u20b9{Decimal(str(plan.price)):.2f}",
                 )
 
     def perform_update(self, serializer):
@@ -106,11 +106,10 @@ class SubscriptionViewSet(TenantModelViewSet):
     read_perm = ("add_members", "manage_plans", "view_payments", "collect_payments")
     write_perm = "add_members"
     perm_by_action = {"cancel": "void_payments"}
-    # Created and cancelled, never edited or deleted.
     http_method_names = ["get", "post", "head", "options"]
 
     def get_queryset(self):
-        queryset = super().get_queryset()  # already limited to request.gym
+        queryset = super().get_queryset()
         params = self.request.query_params
 
         member = params.get("member")
@@ -136,7 +135,7 @@ class SubscriptionViewSet(TenantModelViewSet):
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
-        subscription = self.get_object()  # other gyms' records are 404 here
+        subscription = self.get_object()
         if subscription.is_cancelled:
             return Response(
                 {"detail": "This subscription is already cancelled."},

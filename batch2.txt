@@ -1,0 +1,3985 @@
+﻿
+==================== FILE: backend\members\activity.py ====================
+from datetime import timedelta
+
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
+from attendance.models import Attendance
+from gyms.timeutils import gym_today
+
+WEEKS = 20
+
+
+def longest_run(days):
+    """Longest run of consecutive calendar days in a sorted list of dates."""
+    best = run = 0
+    previous = None
+    for day in days:
+        run = run + 1 if previous and (day - previous).days == 1 else 1
+        best = max(best, run)
+        previous = day
+    return best
+
+
+class MemberActivityMixin:
+    """Adds /api/members/<id>/attendance-summary/ to the members API."""
+
+    @action(detail=True, methods=["get"], url_path="attendance-summary")
+    def attendance_summary(self, request, pk=None):
+        member = self.get_object()  # same gym and trainer rules as the rest of the API
+        today = gym_today(request.gym)
+        # The grid starts on a Monday, WEEKS weeks back, so every column is a full week.
+        start = today - timedelta(days=today.weekday()) - timedelta(weeks=WEEKS - 1)
+        days = sorted(
+            set(
+                Attendance.objects.filter(gym=request.gym, member=member).values_list(
+                    "date", flat=True
+                )
+            )
+        )
+        return Response(
+            {
+                "today": today,
+                "start": start,
+                "weeks": WEEKS,
+                "dates": [d for d in days if d >= start],
+                "active_days": len(days),
+                "max_streak": longest_run(days),
+            }
+        )
+
+==================== FILE: backend\members\admin.py ====================
+from django.contrib import admin
+
+# Register your models here.
+
+
+==================== FILE: backend\members\apps.py ====================
+from django.apps import AppConfig
+
+
+class MembersConfig(AppConfig):
+    name = "members"
+
+
+==================== FILE: backend\members\birthdays.py ====================
+import calendar
+
+from django.db.models import Q
+
+from gyms.timeutils import gym_today
+
+
+def born_today(queryset, request, force=False):
+    """?birthday=today: members whose birthday is today in the gym's time zone.
+
+    force=True skips the URL check (the pill counts use it).
+    """
+    if not force and request.query_params.get("birthday") != "today":
+        return queryset
+    today = gym_today(request.gym)
+    match = Q(date_of_birth__month=today.month, date_of_birth__day=today.day)
+    # Born on 29 Feb: celebrate on 28 Feb in years that have no 29 Feb.
+    if today.month == 2 and today.day == 28 and not calendar.isleap(today.year):
+        match |= Q(date_of_birth__month=2, date_of_birth__day=29)
+    return queryset.filter(match)
+
+==================== FILE: backend\members\models.py ====================
+import secrets
+
+from django.conf import settings
+from django.db import models
+from django.db.models import Q
+
+from gyms.tenancy import TenantOwnedModel
+
+
+def generate_qr_token():
+    """24 random hex characters for a member's QR pass. Never guessable, never in lists."""
+    return secrets.token_hex(12)
+
+
+class Member(TenantOwnedModel):
+    """A person who trains at a gym. Not a login user."""
+
+    class Gender(models.TextChoices):
+        MALE = "male", "Male"
+        FEMALE = "female", "Female"
+        OTHER = "other", "Other"
+
+    full_name = models.CharField(max_length=150)
+    phone = models.CharField(max_length=20)
+    email = models.EmailField(blank=True)
+    gender = models.CharField(max_length=10, choices=Gender.choices, blank=True)
+    date_of_birth = models.DateField(null=True, blank=True)
+    address = models.CharField(max_length=255, blank=True)
+    emergency_contact = models.CharField(max_length=150, blank=True)
+    # Members are deactivated, never deleted, so their history survives.
+    is_active = models.BooleanField(default=True)
+    cp_balance = models.IntegerField(default=0)  # cached total of the CP ledger
+    # Secret scan code for the QR / barcode pass. Random and unique; never sent in lists.
+    qr_token = models.CharField(max_length=32, unique=True, default=generate_qr_token, editable=False)
+    # Number printed or stored on an RFID card or tag. Empty means no card.
+    card_number = models.CharField(max_length=20, null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["full_name"]
+        constraints = [
+            # Phone is unique inside one gym, not across all gyms.
+            models.UniqueConstraint(
+                fields=["gym", "phone"], name="unique_member_phone_per_gym"
+            ),
+            # A card belongs to one member per gym (members without a card are ignored).
+            models.UniqueConstraint(
+                fields=["gym", "card_number"],
+                condition=Q(card_number__isnull=False),
+                name="unique_member_card_per_gym",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.full_name} ({self.gym.name})"
+from attendance.models import Attendance  # noqa: F401,E402    
+
+==================== FILE: backend\members\pass_views.py ====================
+from django.shortcuts import get_object_or_404
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from gyms.models import GymMembership
+from gyms.tenancy import HasGymAccess
+
+from .models import Member
+
+Role = GymMembership.Role
+
+
+class MemberPassView(APIView):
+    """The scan code for one member's pass. Front desk only; never part of the members list."""
+
+    permission_classes = [HasGymAccess]
+    read_roles = (Role.OWNER, Role.RECEPTIONIST)  # trainers get 403
+    write_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    def get(self, request, member_id):
+        # Looked up inside request.gym only: another gym's member is a 404.
+        member = get_object_or_404(Member, pk=member_id, gym=request.gym)
+        return Response(
+            {
+                "id": member.id,
+                "full_name": member.full_name,
+                "gym_name": request.gym.name,
+                "code": f"GM-{member.qr_token}",
+            }
+        )
+
+==================== FILE: backend\members\phone.py ====================
+import re
+
+# One definition of "a valid phone number", shared by the member API and the
+# bulk import, so the two can never disagree.
+#
+# This app is for gyms in India: a valid number is a 10-digit mobile number that
+# starts with 6, 7, 8 or 9. A leading +91, 91 or 0 is removed first, so every
+# member is stored in ONE form and the same person cannot be added twice.
+PHONE_PATTERN = re.compile(r"^[6-9]\d{9}$")
+_SEPARATORS = re.compile(r"[\s\-()]")
+_COUNTRY_PREFIX = re.compile(r"^(?:\+91|91|0)(?=\d{10}$)")
+
+
+def clean_phone(value):
+    """'+91 98765-43210' and '098765 43210' both become '9876543210'."""
+    text = _SEPARATORS.sub("", value or "")
+    return _COUNTRY_PREFIX.sub("", text)
+
+==================== FILE: backend\members\registration.py ====================
+from datetime import timedelta
+from decimal import Decimal
+
+from django.db import IntegrityError, transaction
+from rest_framework import serializers
+
+from gyms.fields import GymScopedPrimaryKeyField
+from gyms.timeutils import gym_today
+from memberships.models import MemberSubscription, MembershipPlan
+from memberships.serializers import START_DAYS_AHEAD, START_DAYS_BACK
+from payments.models import Payment
+
+from .models import Member
+from .serializers import MemberSerializer
+
+
+class PaymentInputSerializer(serializers.Serializer):
+    amount = serializers.DecimalField(
+        max_digits=10, decimal_places=2, min_value=Decimal("0.01")
+    )
+    method = serializers.ChoiceField(choices=Payment.Method.choices)
+    paid_on = serializers.DateField(required=False)
+    reference = serializers.CharField(max_length=100, allow_blank=True, default="")
+    notes = serializers.CharField(max_length=255, allow_blank=True, default="")
+
+
+class MemberRegistrationSerializer(serializers.Serializer):
+    member = MemberSerializer()  # reuses phone cleaning and the duplicate check
+    plan = GymScopedPrimaryKeyField(queryset=MembershipPlan.objects.all())
+    start_date = serializers.DateField(required=False)
+    payment = PaymentInputSerializer(required=False, allow_null=True)
+
+    def validate(self, attrs):
+        gym = self.context["request"].gym
+        today = gym_today(gym)
+
+        plan = attrs["plan"]
+        if not plan.is_active:
+            raise serializers.ValidationError({"plan": "This plan is no longer on sale."})
+
+        start = attrs.get("start_date")
+        if start is not None:
+            earliest = today - timedelta(days=START_DAYS_BACK)
+            latest = today + timedelta(days=START_DAYS_AHEAD)
+            if not earliest <= start <= latest:
+                raise serializers.ValidationError(
+                    {
+                        "start_date": (
+                            f"Start date must be within {START_DAYS_BACK} days in the "
+                            f"past and {START_DAYS_AHEAD} days ahead."
+                        )
+                    }
+                )
+        start = start or today
+        attrs["start_date"] = start
+        attrs["end_date"] = start + timedelta(days=plan.duration_days - 1)  # inclusive
+
+        payment = attrs.get("payment")
+        if payment:
+            if payment["amount"] > plan.price:
+                raise serializers.ValidationError(
+                    {"payment": {"amount": [f"Amount is more than the plan price (\u20b9{plan.price})."]}}
+                )
+            paid_on = payment.get("paid_on") or today
+            if paid_on > today:
+                raise serializers.ValidationError(
+                    {"payment": {"paid_on": ["Payment date cannot be in the future."]}}
+                )
+            payment["paid_on"] = paid_on
+        return attrs
+
+
+    def create(self, validated_data):
+        try:
+            with transaction.atomic():
+                return self._create_all(validated_data)
+        except IntegrityError:
+            # Two people registered the same phone at the same instant and the
+            # database constraint caught the second one.
+            raise serializers.ValidationError(
+                {"member": {"phone": ["A member with this phone number already exists in your gym."]}}
+            )
+
+    def _create_all(self, validated_data):
+        request = self.context["request"]
+        gym, user = request.gym, request.user
+
+        member_data = dict(validated_data["member"])
+        member_data.pop("is_active", None)  # new members always start active
+        member = Member.objects.create(gym=gym, created_by=user, **member_data)
+
+        plan = validated_data["plan"]
+        subscription = MemberSubscription.objects.create(
+            gym=gym,
+            member=member,
+            plan=plan,
+            plan_name=plan.name,  # copied, so price changes never rewrite history
+            price=plan.price,
+            bonus_cp=plan.bonus_cp,
+            start_date=validated_data["start_date"],
+            end_date=validated_data["end_date"],
+            created_by=user,
+        )
+
+        payment = None
+        payment_data = validated_data.get("payment")
+        if payment_data:
+            payment = Payment.objects.create(
+                gym=gym,
+                member=member,
+                subscription=subscription,
+                received_by=user,
+                **payment_data,
+            )
+        return {"member": member, "subscription": subscription, "payment": payment}
+
+
+==================== FILE: backend\members\serializers.py ====================
+import re
+from decimal import Decimal
+
+from gyms.access import role_has
+from gyms.timeutils import gym_today
+
+from rest_framework import serializers
+
+from .models import Member
+from .phone import PHONE_PATTERN, clean_phone
+
+CARD_PATTERN = re.compile(r"^[A-Z0-9]{1,20}$")
+
+
+class MemberSerializer(serializers.ModelSerializer):
+    current_subscription = serializers.SerializerMethodField()
+    pending_due = serializers.SerializerMethodField()
+    class Meta:
+        model = Member
+        # 'gym' and 'created_by' are deliberately NOT listed:
+        # the server sets them, the client can never send them.
+        fields = [
+            "id",
+            "full_name",
+            "phone",
+            "email",
+            "gender",
+            "date_of_birth",
+            "address",
+            "emergency_contact",
+            "current_subscription",
+            "pending_due",
+            "cp_balance",
+            "card_number",
+            "is_active",
+            "created_at",
+        ]
+        read_only_fields = ["id", "created_at", "cp_balance"]
+
+    def get_pending_due(self, obj):
+        """Same rule as the Payments page. Sent only when the role has the
+        "view_payments" switch (owner always has it)."""
+        request = self.context["request"]
+        membership = getattr(request, "membership", None)
+        if membership is None or not role_has(request.gym, membership.role, "view_payments"):
+            return None
+        total = Decimal("0.00")
+        for sub in obj.subscriptions.all():
+            if sub.is_cancelled:
+                continue
+            paid = sum((p.amount for p in sub.payments.all() if not p.is_void), Decimal("0.00"))
+            if sub.price > paid:
+                total += sub.price - paid
+        return total
+
+    def get_current_subscription(self, obj):
+        """The plan the front desk cares about: the one that ends last (not cancelled)."""
+        today = gym_today(self.context["request"].gym)
+        subs = [s for s in obj.subscriptions.all() if not s.is_cancelled]
+        if not subs:
+            return None
+        latest = max(subs, key=lambda s: s.end_date)
+        if any(s.start_date <= today <= s.end_date for s in subs):
+            state = "active"
+        elif any(s.start_date > today for s in subs):
+            state = "upcoming"
+        else:
+            state = "expired"
+        return {
+            "plan_name": latest.plan_name,
+            "start_date": latest.start_date.isoformat(),
+            "end_date": latest.end_date.isoformat(),
+            "days_left": (latest.end_date - today).days,
+            "status": state,
+        }
+
+    def validate_phone(self, value):
+        cleaned = clean_phone(value)
+        if not PHONE_PATTERN.match(cleaned):
+            raise serializers.ValidationError(
+                "Enter a 10-digit mobile number starting with 6, 7, 8 or 9."
+            )
+
+        # Duplicate check inside the CURRENT gym only.
+        gym = self.context["request"].gym
+        existing = Member.objects.filter(gym=gym, phone=cleaned)
+        if self.instance:
+            existing = existing.exclude(pk=self.instance.pk)
+        if existing.exists():
+            raise serializers.ValidationError(
+                "A member with this phone number already exists in your gym."
+            )
+        return cleaned
+
+    def validate_card_number(self, value):
+        """Empty means 'no card'. Otherwise letters and digits, unique inside this gym."""
+        value = (value or "").strip().upper()
+        if not value:
+            return None
+        if not CARD_PATTERN.match(value):
+            raise serializers.ValidationError(
+                "A card number has letters and digits only, up to 20 characters."
+            )
+        existing = Member.objects.filter(gym=self.context["request"].gym, card_number=value)
+        if self.instance:
+            existing = existing.exclude(pk=self.instance.pk)
+        taken = existing.first()
+        if taken:
+            raise serializers.ValidationError(
+                f"This card is already assigned to {taken.full_name}."
+            )
+        return value
+
+    def validate_date_of_birth(self, value):
+        if value and value > gym_today(self.context["request"].gym):
+            raise serializers.ValidationError("Date of birth cannot be in the future.")
+        return value
+from attendance.serializers import AttendanceSerializer  # noqa: F401,E402    
+
+==================== FILE: backend\members\urls.py ====================
+from django.urls import path
+from rest_framework.routers import DefaultRouter
+
+from .pass_views import MemberPassView
+from .views import MemberViewSet
+
+router = DefaultRouter()
+router.register("members", MemberViewSet, basename="member")
+
+urlpatterns = [
+    path("members/<int:member_id>/pass/", MemberPassView.as_view(), name="member-pass"),
+] + router.urls
+
+==================== FILE: backend\members\views.py ====================
+
+from datetime import timedelta
+
+from django.db import transaction
+from decimal import Decimal
+
+from django.db.models import DecimalField, Exists, F, Max, OuterRef, Q, Subquery, Sum, Value
+from django.db.models.functions import Coalesce
+from rest_framework import status
+from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.filters import SearchFilter
+from rest_framework.pagination import PageNumberPagination
+from rest_framework.response import Response
+
+from gyms.models import GymMembership
+from gyms.tenancy import TenantModelViewSet
+from gyms.timeutils import gym_today
+from memberships.models import MemberSubscription
+from payments.models import Payment
+from memberships.serializers import SubscriptionSerializer
+from payments.serializers import PaymentSerializer
+
+from .birthdays import born_today
+from .models import Member
+from loyalty.services import coupon_preview, plan_bonus_credited, spend_coupon_cp
+
+from .activity import MemberActivityMixin
+from .registration import MemberRegistrationSerializer
+from .serializers import MemberSerializer
+
+Role = GymMembership.Role
+
+
+class MemberPagination(PageNumberPagination):
+    page_size = 25
+    page_size_query_param = "page_size"
+    max_page_size = 100
+
+
+class MemberViewSet(MemberActivityMixin, TenantModelViewSet):
+    queryset = Member.objects.all()
+    serializer_class = MemberSerializer
+    pagination_class = MemberPagination
+    filter_backends = [SearchFilter]
+    search_fields = ["full_name", "phone", "email"]
+
+    # Trainers can view members but cannot modify them.
+    read_roles = (Role.OWNER, Role.RECEPTIONIST, Role.TRAINER)
+    
+    # Also needs the owner's "Add and renew members" switch (create, edit, register, renew).
+    write_perm = "add_members"
+
+    http_method_names = ["get", "post", "patch", "head", "options"]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+
+        # NEW: a trainer sees only members currently assigned to him.
+        if self.request.membership.role == Role.TRAINER:
+            queryset = queryset.filter(
+                trainer_assignments__trainer=self.request.membership,
+                trainer_assignments__is_active=True,
+            )
+
+        
+        is_active = self.request.query_params.get("is_active")
+
+        if is_active in ("true", "false"):
+            queryset = queryset.filter(is_active=(is_active == "true"))
+
+        queryset = self.filter_by_status(queryset)
+        queryset = born_today(self.filter_by_dues(queryset), self.request)
+        queryset = self.apply_sort(queryset)
+
+        return queryset
+    def filter_by_status(self, queryset, wanted=None):
+        """?status=active|expiring|expired|no_plan, decided on the server so it covers every page."""
+        queryset = queryset.prefetch_related("subscriptions__payments")
+        if wanted is None:
+            wanted = self.request.query_params.get("status")
+        if wanted not in ("active", "upcoming", "expiring", "expired", "no_plan"):
+            return queryset
+        today = gym_today(self.request.gym)
+        live = MemberSubscription.objects.filter(member=OuterRef("pk"), is_cancelled=False)
+        queryset = queryset.annotate(
+            latest_end=Max("subscriptions__end_date", filter=Q(subscriptions__is_cancelled=False)),
+            has_active=Exists(live.filter(start_date__lte=today, end_date__gte=today)),
+        )
+        if wanted == "active":
+            return queryset.filter(has_active=True)
+        if wanted == "expiring":  # ends within 7 days, and no longer plan bought
+            return queryset.filter(
+                latest_end__gte=today, latest_end__lte=today + timedelta(days=7)
+            )
+        if wanted == "upcoming":  # something is bought, but nothing is running yet
+            return queryset.filter(has_active=False).filter(
+                Exists(live.filter(start_date__gt=today))
+            )
+        if wanted == "expired":
+            return queryset.filter(latest_end__lt=today)
+        return queryset.filter(latest_end__isnull=True)
+
+    def filter_by_dues(self, queryset, force=False):
+        """?has_dues=true: members with an unpaid balance. Ignored for trainers."""
+        if not force and self.request.query_params.get("has_dues") != "true":
+            return queryset
+        if self.request.membership.role == Role.TRAINER:
+            return queryset
+        paid = Coalesce(
+            Sum("payments__amount", filter=Q(payments__is_void=False)),
+            Value(Decimal("0.00")),
+            output_field=DecimalField(max_digits=12, decimal_places=2),
+        )
+        unpaid = (
+            MemberSubscription.objects.filter(member=OuterRef("pk"), is_cancelled=False)
+            .annotate(paid_amount=paid)
+            .filter(price__gt=F("paid_amount"))
+            .order_by()
+        )
+        return queryset.filter(Exists(unpaid))
+    @action(detail=False, methods=["get"], url_path="counts")
+    def counts(self, request):
+        """Numbers shown inside the filter pills on the Members page."""
+        active = self.get_queryset().filter(is_active=True)
+        data = {
+            "all": active.count(), "birthday": born_today(active, request, True).count(),
+            "active": self.filter_by_status(active, "active").count(),
+            "expiring": self.filter_by_status(active, "expiring").count(),
+            "expired": self.filter_by_status(active, "expired").count(),
+            "upcoming": self.filter_by_status(active, "upcoming").count(),
+            "no_plan": self.filter_by_status(active, "no_plan").count(),
+            "deactivated": self.get_queryset().filter(is_active=False).count(),
+        }
+        if request.membership.role != Role.TRAINER:
+            data["dues"] = self.filter_by_dues(active, True).count()
+        return Response(data)
+
+    def apply_sort(self, queryset):
+        """?sort=expires|-expires|dues|-dues, decided on the server so it covers every page."""
+        wanted = self.request.query_params.get("sort", "")
+        if wanted in ("expires", "-expires"):
+            end = Max("subscriptions__end_date", filter=Q(subscriptions__is_cancelled=False))
+            queryset = queryset.annotate(sort_end=end)
+            order = (
+                F("sort_end").asc(nulls_last=True)
+                if wanted == "expires"
+                else F("sort_end").desc(nulls_last=True)
+            )
+            return queryset.order_by(order, "full_name")
+        if wanted in ("dues", "-dues") and self.request.membership.role != Role.TRAINER:
+            money = DecimalField(max_digits=12, decimal_places=2)
+            paid = Coalesce(
+                Subquery(
+                    Payment.objects.filter(subscription=OuterRef("pk"), is_void=False)
+                    .order_by()
+                    .values("subscription")
+                    .annotate(t=Sum("amount"))
+                    .values("t")
+                ),
+                Value(Decimal("0.00")),
+                output_field=money,
+            )
+            owed = (
+                MemberSubscription.objects.filter(member=OuterRef("pk"), is_cancelled=False)
+                .annotate(paid_amount=paid)
+                .annotate(due=F("price") - F("paid_amount"))
+                .filter(due__gt=0)
+                .order_by()
+                .values("member")
+                .annotate(total=Sum("due"))
+                .values("total")
+            )
+            queryset = queryset.annotate(
+                due_total=Coalesce(Subquery(owed), Value(Decimal("0.00")), output_field=money)
+            )
+            return queryset.order_by(
+                "-due_total" if wanted == "-dues" else "due_total", "full_name"
+            )
+        return queryset.order_by("full_name", "id")
+
+    def perform_create(self, serializer):
+        serializer.save(gym=self.request.gym, created_by=self.request.user)
+
+    @action(detail=False, methods=["post"], url_path="register")
+    def register(self, request):
+        """Front-desk flow: member + subscription + optional payment, atomically."""
+        context = self.get_serializer_context()
+
+        serializer = MemberRegistrationSerializer(
+            data=request.data,
+            context=context,
+        )
+        serializer.is_valid(raise_exception=True)
+        result = serializer.save()
+
+        payment = result["payment"]
+
+        return Response(
+            {
+                "member": MemberSerializer(
+                    result["member"],
+                    context=context,
+                ).data,
+                "subscription": SubscriptionSerializer(
+                    result["subscription"],
+                    context=context,
+                ).data,
+                "payment": (
+                    PaymentSerializer(payment, context=context).data
+                    if payment else None
+                ),
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=["post"])
+    def renew(self, request, pk=None):
+        """Sell a new plan to an existing member, with an optional payment and CP coupon."""
+        member = self.get_object()
+        data = request.data
+
+        if not isinstance(data, dict):
+            raise ValidationError("Send a JSON object.")
+
+        payment_data = data.get("payment")
+
+        if payment_data is not None and not isinstance(payment_data, dict):
+            raise ValidationError({"payment": "Must be an object."})
+
+        context = self.get_serializer_context()
+
+        with transaction.atomic():
+            # Lock the member so two renewals can never spend the same CP twice.
+            member = Member.objects.select_for_update().get(pk=member.pk)
+
+            subscription_input = {
+                "member": member.id,
+                "plan": data.get("plan"),
+            }
+
+            if data.get("start_date"):
+                subscription_input["start_date"] = data["start_date"]
+
+            sub_serializer = SubscriptionSerializer(
+                data=subscription_input,
+                context=context,
+            )
+            sub_serializer.is_valid(raise_exception=True)
+
+            # Optional CP coupon: lowers the price this subscription is sold at.
+            tier = None
+            extra = {}
+            if data.get("reward_tier"):
+                list_price = sub_serializer.validated_data["price"]
+                tier, discount = coupon_preview(
+                    gym=request.gym,
+                    member=member,
+                    plan=sub_serializer.validated_data["plan"],
+                    tier_id=data["reward_tier"],
+                    price=list_price,
+                )
+                extra = {
+                    "price": list_price - discount,
+                    "loyalty_discount": discount,
+                    "loyalty_cp_spent": tier.cp_required,
+                }
+
+            subscription = sub_serializer.save(
+                gym=request.gym,
+                created_by=request.user,
+                **extra,
+            )
+
+            if tier:
+                spend_coupon_cp(subscription, tier)
+
+            payment = None
+
+            if payment_data:
+                pay_serializer = PaymentSerializer(
+                    data={
+                        **payment_data,
+                        "member": member.id,
+                        "subscription": subscription.id,
+                    },
+                    context=context,
+                )
+                pay_serializer.is_valid(raise_exception=True)
+
+                payment = pay_serializer.save(
+                    gym=request.gym,
+                    received_by=request.user,
+                )
+
+        member.refresh_from_db(fields=["cp_balance"])
+
+        return Response(
+            {
+                "subscription": SubscriptionSerializer(
+                    subscription,
+                    context=context,
+                ).data,
+                "payment": (
+                    PaymentSerializer(payment, context=context).data
+                    if payment else None
+                ),
+                "loyalty": {
+                    "cp_balance": member.cp_balance,
+                    "cp_spent": subscription.loyalty_cp_spent,
+                    "discount": subscription.loyalty_discount,
+                    "bonus_credited": plan_bonus_credited(subscription),
+                },
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+==================== FILE: backend\members\__init__.py ====================
+
+==================== FILE: backend\memberships\admin.py ====================
+from django.contrib import admin
+
+# Register your models here.
+
+
+==================== FILE: backend\memberships\apps.py ====================
+from django.apps import AppConfig
+
+
+class MembershipsConfig(AppConfig):
+    name = "memberships"
+
+
+==================== FILE: backend\memberships\models.py ====================
+from django.conf import settings
+from django.core.validators import MinValueValidator
+from django.db import models
+from django.db.models import F, Q
+
+from gyms.tenancy import TenantOwnedModel
+
+
+class MembershipPlan(TenantOwnedModel):
+    """A plan a gym sells to its members, e.g. Monthly or Quarterly."""
+
+    name = models.CharField(max_length=100)
+    duration_days = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    price = models.DecimalField(
+        max_digits=10, decimal_places=2, validators=[MinValueValidator(0)]
+    )
+    is_active = models.BooleanField(default=True)  # cached total of the CP ledger
+    bonus_cp = models.PositiveIntegerField(default=0)  # CP given when fully paid
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            # Plan names are unique inside one gym, not across all gyms.
+            models.UniqueConstraint(
+                fields=["gym", "name"], name="unique_plan_name_per_gym"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.gym.name})"
+
+
+class MemberSubscription(TenantOwnedModel):
+    """One purchase of a plan by a member. Created, then cancelled, never edited."""
+
+    member = models.ForeignKey(
+        "members.Member", on_delete=models.PROTECT, related_name="subscriptions"
+    )
+    plan = models.ForeignKey(
+        MembershipPlan, on_delete=models.PROTECT, related_name="subscriptions"
+    )
+    # Copied from the plan at purchase time, so later price changes
+    # never rewrite history.
+    plan_name = models.CharField(max_length=100)
+    price = models.DecimalField(max_digits=10, decimal_places=2)
+    start_date = models.DateField()
+    end_date = models.DateField()  # inclusive
+    is_cancelled = models.BooleanField(default=False)
+    # Copied from the plan at purchase, like plan_name and price.
+    bonus_cp = models.PositiveIntegerField(default=0)
+    loyalty_discount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    loyalty_cp_spent = models.PositiveIntegerField(default=0)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-start_date", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(end_date__gte=F("start_date")),
+                name="subscription_end_not_before_start",
+            ),
+        ]
+
+    def status_on(self, today):
+        """Computed from dates, so it can never go stale at midnight."""
+        if self.is_cancelled:
+            return "cancelled"
+        if today < self.start_date:
+            return "upcoming"
+        if today > self.end_date:
+            return "expired"
+        return "active"
+
+    def __str__(self):
+        return f"{self.member.full_name}: {self.plan_name} ({self.start_date} to {self.end_date})"
+
+==================== FILE: backend\memberships\serializers.py ====================
+from datetime import timedelta
+
+from django.db.models import Max
+from rest_framework import serializers
+
+from gyms.fields import GymScopedPrimaryKeyField
+from gyms.timeutils import gym_today
+from members.models import Member
+
+from .models import MemberSubscription, MembershipPlan
+
+START_DAYS_BACK = 30  # a start date typed by staff may be this many days in the past
+START_DAYS_AHEAD = 365  # ... and this many days ahead
+
+
+class MembershipPlanSerializer(serializers.ModelSerializer):
+    active_subscribers = serializers.IntegerField(read_only=True, default=0)
+    total_purchases = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        model = MembershipPlan
+        # 'gym' is deliberately NOT listed: clients can never set or change it.
+        fields = [
+            "id",
+            "name",
+            "duration_days",
+            "price",
+            "bonus_cp",
+            "is_active",
+            "active_subscribers",
+            "total_purchases",
+        ]
+
+    def validate_price(self, value):
+        if value <= 0:
+            raise serializers.ValidationError("Price must be more than â‚¹0.")
+        return value
+
+    def validate_name(self, value):
+        gym = self.context["request"].gym
+        existing = MembershipPlan.objects.filter(gym=gym, name__iexact=value)
+        if self.instance:
+            existing = existing.exclude(pk=self.instance.pk)
+        if existing.exists():
+            raise serializers.ValidationError("A plan with this name already exists.")
+        return value
+
+
+class SubscriptionSerializer(serializers.ModelSerializer):
+    member = GymScopedPrimaryKeyField(queryset=Member.objects.all())
+    plan = GymScopedPrimaryKeyField(queryset=MembershipPlan.objects.all())
+    member_name = serializers.CharField(source="member.full_name", read_only=True)
+    status = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MemberSubscription
+        fields = [
+            "id",
+            "member",
+            "member_name",
+            "plan",
+            "plan_name",
+            "price",
+            "bonus_cp",
+            "loyalty_discount",
+            "loyalty_cp_spent",
+            "start_date",
+            "end_date",
+            "status",
+            "is_cancelled",
+            "created_at",
+        ]
+        # The client sends member, plan and optionally start_date. Everything
+        # else is decided by the server.
+        read_only_fields = [
+            "plan_name",
+            "price",
+            "bonus_cp",
+            "loyalty_discount",
+            "loyalty_cp_spent",
+            "end_date",
+            "is_cancelled",
+            "created_at",
+        ]
+        extra_kwargs = {"start_date": {"required": False}}
+
+    def get_status(self, obj):
+        # Work out "today" once per request, in the gym's own timezone.
+        if "today" not in self.context:
+            self.context["today"] = gym_today(self.context["request"].gym)
+        return obj.status_on(self.context["today"])
+
+    def validate(self, attrs):
+        gym = self.context["request"].gym
+        member, plan = attrs["member"], attrs["plan"]
+
+        if not member.is_active:
+            raise serializers.ValidationError({"member": "This member is deactivated."})
+        if not plan.is_active:
+            raise serializers.ValidationError({"plan": "This plan is no longer on sale."})
+
+        today = gym_today(gym)
+        start = attrs.get("start_date")
+        if start is not None:
+            # Only a date typed by staff is limited. The automatic renewal date
+            # (the day after the current plan ends) is never blocked.
+            earliest = today - timedelta(days=START_DAYS_BACK)
+            latest = today + timedelta(days=START_DAYS_AHEAD)
+            if not earliest <= start <= latest:
+                raise serializers.ValidationError(
+                    {
+                        "start_date": (
+                            f"Start date must be within {START_DAYS_BACK} days in the "
+                            f"past and {START_DAYS_AHEAD} days ahead."
+                        )
+                    }
+                )
+        if start is None:
+            # Renewal rule: start the day after the latest running or upcoming
+            # subscription ends, otherwise start today.
+            latest_end = MemberSubscription.objects.filter(
+                gym=gym, member=member, is_cancelled=False, end_date__gte=today
+            ).aggregate(Max("end_date"))["end_date__max"]
+            start = latest_end + timedelta(days=1) if latest_end else today
+        end = start + timedelta(days=plan.duration_days - 1)  # inclusive
+
+        overlaps = MemberSubscription.objects.filter(
+            gym=gym,
+            member=member,
+            is_cancelled=False,
+            start_date__lte=end,
+            end_date__gte=start,
+        ).exists()
+        if overlaps:
+            raise serializers.ValidationError(
+                "This member already has a subscription covering those dates."
+            )
+
+        attrs.update(
+            start_date=start,
+            end_date=end,
+            plan_name=plan.name,  # copied, so price changes never rewrite history
+            price=plan.price,
+            bonus_cp=plan.bonus_cp,
+        )
+        return attrs
+
+==================== FILE: backend\memberships\urls.py ====================
+from rest_framework.routers import DefaultRouter
+
+from .views import MembershipPlanViewSet, SubscriptionViewSet
+
+router = DefaultRouter()
+router.register("plans", MembershipPlanViewSet, basename="plan")
+router.register("subscriptions", SubscriptionViewSet, basename="subscription")
+
+urlpatterns = router.urls
+
+==================== FILE: backend\memberships\views.py ====================
+from decimal import Decimal
+
+from django.db import transaction
+from django.db.models import Count, Q
+from rest_framework import status
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
+from gyms.models import GymMembership
+from gyms.pagination import StandardPagination
+from gyms.tenancy import TenantModelViewSet
+from gyms.timeutils import gym_today
+from loyalty.services import refund_coupon, reverse_plan_bonus_if_unpaid
+from notifications.services import notify_owner
+
+from .models import MemberSubscription, MembershipPlan
+from .serializers import MembershipPlanSerializer, SubscriptionSerializer
+
+Role = GymMembership.Role
+
+
+def describe_changes(old, plan):
+    """What actually changed, in words. Empty list means nothing changed."""
+    parts = []
+    if old["name"] != plan.name:
+        parts.append(f'name "{old["name"]}" â†’ "{plan.name}"')
+    if old["duration_days"] != plan.duration_days:
+        parts.append(f'duration {old["duration_days"]} â†’ {plan.duration_days} days')
+    if Decimal(str(old["price"])) != Decimal(str(plan.price)):
+        parts.append(f'price â‚¹{Decimal(str(old["price"])):.2f} â†’ â‚¹{Decimal(str(plan.price)):.2f}')
+    if old["is_active"] != plan.is_active:
+        parts.append("activated" if plan.is_active else "deactivated")
+    return parts
+
+
+class MembershipPlanViewSet(TenantModelViewSet):
+    queryset = MembershipPlan.objects.all()
+    serializer_class = MembershipPlanSerializer
+    read_perm = ("manage_plans", "add_members", "collect_payments")
+    # Receptionists may add and edit plans; the owner is notified (see below).
+    write_perm = "manage_plans"
+    # Plans are deactivated (is_active), never deleted: sold subscriptions point to them.
+    http_method_names = ["get", "post", "patch", "head", "options"]
+
+    def get_queryset(self):
+        today = gym_today(self.request.gym)
+        return (
+            super()
+            .get_queryset()
+            .annotate(
+                active_subscribers=Count(
+                    "subscriptions",
+                    filter=Q(
+                        subscriptions__is_cancelled=False,
+                        subscriptions__start_date__lte=today,
+                        subscriptions__end_date__gte=today,
+                    ),
+                    distinct=True,
+                ),
+                total_purchases=Count(
+                    "subscriptions",
+                    filter=Q(subscriptions__is_cancelled=False),
+                    distinct=True,
+                ),
+            )
+        )
+
+    def _who(self):
+        user = self.request.user
+        return f"{user.full_name or user.email} (receptionist)"
+
+    def perform_create(self, serializer):
+        with transaction.atomic():
+            plan = serializer.save(gym=self.request.gym)
+            if self.request.membership.role == Role.RECEPTIONIST:
+                notify_owner(
+                    self.request.gym,
+                    self.request.user,
+                    "plan_created",
+                    f'{self._who()} created plan "{plan.name}": '
+                    f"{plan.duration_days} days, â‚¹{Decimal(str(plan.price)):.2f}",
+                )
+
+    def perform_update(self, serializer):
+        old = {
+            field: getattr(serializer.instance, field)
+            for field in ("name", "duration_days", "price", "is_active")
+        }
+        with transaction.atomic():
+            plan = serializer.save()
+            if self.request.membership.role == Role.RECEPTIONIST:
+                parts = describe_changes(old, plan)
+                if parts:
+                    notify_owner(
+                        self.request.gym,
+                        self.request.user,
+                        "plan_updated",
+                        f'{self._who()} edited plan "{plan.name}": ' + ", ".join(parts),
+                    )
+
+
+class SubscriptionViewSet(TenantModelViewSet):
+    queryset = MemberSubscription.objects.select_related("member", "plan")
+    serializer_class = SubscriptionSerializer
+    pagination_class = StandardPagination
+    read_perm = ("add_members", "manage_plans", "view_payments", "collect_payments")
+    write_perm = "add_members"
+    perm_by_action = {"cancel": "void_payments"}
+    # Created and cancelled, never edited or deleted.
+    http_method_names = ["get", "post", "head", "options"]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()  # already limited to request.gym
+        params = self.request.query_params
+
+        member = params.get("member")
+        if member and member.isdigit():
+            queryset = queryset.filter(member_id=member)
+
+        wanted = params.get("status")
+        if wanted:
+            today = gym_today(self.request.gym)
+            live = queryset.filter(is_cancelled=False)
+            if wanted == "cancelled":
+                queryset = queryset.filter(is_cancelled=True)
+            elif wanted == "active":
+                queryset = live.filter(start_date__lte=today, end_date__gte=today)
+            elif wanted == "upcoming":
+                queryset = live.filter(start_date__gt=today)
+            elif wanted == "expired":
+                queryset = live.filter(end_date__lt=today)
+        return queryset
+
+    def perform_create(self, serializer):
+        serializer.save(gym=self.request.gym, created_by=self.request.user)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        subscription = self.get_object()  # other gyms' records are 404 here
+        if subscription.is_cancelled:
+            return Response(
+                {"detail": "This subscription is already cancelled."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        subscription.is_cancelled = True
+        with transaction.atomic():
+            subscription.save(update_fields=["is_cancelled"])
+            reverse_plan_bonus_if_unpaid(subscription)
+            refund_coupon(subscription)
+        return Response(self.get_serializer(subscription).data)
+
+==================== FILE: backend\memberships\__init__.py ====================
+
+==================== FILE: backend\attendance\admin.py ====================
+from django.contrib import admin
+
+# Register your models here.
+
+
+==================== FILE: backend\attendance\apps.py ====================
+from django.apps import AppConfig
+
+
+class AttendanceConfig(AppConfig):
+    name = "attendance"
+
+
+==================== FILE: backend\attendance\models.py ====================
+from django.conf import settings
+from django.db import models
+
+from gyms.tenancy import TenantOwnedModel
+
+
+class Attendance(TenantOwnedModel):
+    """One gym visit. Created by check-in, removed only by the owner."""
+
+    class Method(models.TextChoices):
+        MANUAL = "manual", "Manual"
+        QR = "qr", "QR / barcode"
+        CARD = "card", "RFID card"
+        DEVICE = "device", "Biometric device"  # reserved for the future fingerprint step
+
+    member = models.ForeignKey(
+        "members.Member", on_delete=models.PROTECT, related_name="attendances"
+    )
+    checked_in_at = models.DateTimeField(auto_now_add=True)  # UTC instant
+    # The gym-local calendar day, which is what "one check-in per day" means.
+    date = models.DateField()
+    # True only when the member had no active subscription and staff overrode.
+    was_override = models.BooleanField(default=False)
+    # How the visit was recorded. Existing rows become "manual", which is correct.
+    method = models.CharField(
+        max_length=10, choices=Method.choices, default=Method.MANUAL
+    )
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+
+    class Meta:
+        ordering = ["-checked_in_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["gym", "member", "date"], name="one_checkin_per_member_per_day"
+            ),
+        ]
+        indexes = [
+            # Daily attendance counts and reports filter by gym and date.
+            models.Index(fields=["gym", "date"]),
+        ]
+
+    def __str__(self):
+        return f"{self.member.full_name} on {self.date}"
+
+==================== FILE: backend\attendance\serializers.py ====================
+from rest_framework import serializers
+
+from gyms.fields import GymScopedPrimaryKeyField
+from members.models import Member
+
+from .models import Attendance
+
+
+class AttendanceSerializer(serializers.ModelSerializer):
+    member = GymScopedPrimaryKeyField(queryset=Member.objects.all())
+    member_name = serializers.CharField(source="member.full_name", read_only=True)
+    # Input only: "admit anyway". It is never stored as sent. The server
+    # records was_override only when an override was actually needed.
+    override = serializers.BooleanField(write_only=True, required=False, default=False)
+
+    class Meta:
+        model = Attendance
+        fields = [
+            "id",
+            "member",
+            "member_name",
+            "checked_in_at",
+            "date",
+            "was_override",
+            "override",
+        ]
+        read_only_fields = ["checked_in_at", "date", "was_override"]
+
+==================== FILE: backend\attendance\services.py ====================
+from django.db import IntegrityError, transaction
+from rest_framework.exceptions import APIException
+
+from gyms.timeutils import gym_today
+from memberships.models import MemberSubscription
+
+from .models import Attendance
+
+
+class CheckInRefused(APIException):
+    """A refusal the frontend can recognise by its 'code'."""
+
+    def __init__(self, code, message, status_code=409):
+        self.status_code = status_code
+        super().__init__(detail={"code": code, "detail": message}, code=code)
+
+
+def check_in(*, gym, member, user, override=False, method=Attendance.Method.MANUAL):
+    """Decide whether a member may enter, and record the visit if so.
+
+    Expiry rule: a member whose plan ended up to gym.grace_days days ago is
+    refused, but staff may override. Past that, or with no plan at all, the
+    visit is refused and no override is possible: the plan must be renewed.
+    """
+    if not member.is_active:
+        raise CheckInRefused(
+            "member_inactive",
+            "This member is deactivated. Reactivate them before checking in.",
+            status_code=400,
+        )
+
+    today = gym_today(gym)  # the gym's own calendar day, not the server's
+    if Attendance.objects.filter(gym=gym, member=member, date=today).exists():
+        raise CheckInRefused("already_checked_in", "This member has already checked in today.")
+
+    subscription = (
+        MemberSubscription.objects.filter(
+            gym=gym,
+            member=member,
+            is_cancelled=False,
+            start_date__lte=today,
+            end_date__gte=today,
+        )
+        .order_by("-end_date")
+        .first()
+    )
+
+    if subscription is None:
+        last_ended = (
+            MemberSubscription.objects.filter(
+                gym=gym, member=member, is_cancelled=False, end_date__lt=today
+            )
+            .order_by("-end_date")
+            .first()
+        )
+        days_over = (today - last_ended.end_date).days if last_ended else None
+
+        if days_over is None:
+            raise CheckInRefused(
+                "plan_expired",
+                "This member has no active membership. Please sell or renew a plan.",
+            )
+        if days_over > gym.grace_days:
+            raise CheckInRefused(
+                "plan_expired",
+                f"Membership ended {days_over} days ago, past the {gym.grace_days}-day "
+                "grace period. Renewal is required.",
+            )
+        if not override:
+            raise CheckInRefused(
+                "no_active_subscription",
+                f"Membership ended {days_over} days ago. Staff can admit within the grace period.",
+            )
+
+    try:
+        with transaction.atomic():
+            attendance = Attendance.objects.create(
+                gym=gym,
+                member=member,
+                date=today,
+                was_override=subscription is None,  # an override was actually needed
+                method=method,
+                recorded_by=user,
+            )
+    except IntegrityError:
+        # Two taps at the same instant: the database constraint caught the second.
+        raise CheckInRefused("already_checked_in", "This member has already checked in today.")
+
+    return attendance, subscription, today
+
+==================== FILE: backend\attendance\urls.py ====================
+from rest_framework.routers import DefaultRouter
+
+from .views import AttendanceViewSet
+
+router = DefaultRouter()
+router.register("attendance", AttendanceViewSet, basename="attendance")
+
+urlpatterns = router.urls
+
+==================== FILE: backend\attendance\views.py ====================
+import re
+
+from django.db import transaction
+from rest_framework import status
+from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.response import Response
+
+from gyms.models import GymMembership
+from gyms.pagination import StandardPagination
+from gyms.params import date_param
+from gyms.tenancy import TenantModelViewSet
+from loyalty.services import award_checkin_cp, reverse_checkin_cp
+from members.models import Member
+from members.serializers import MemberSerializer
+
+from .models import Attendance
+from .serializers import AttendanceSerializer
+from .services import CheckInRefused, check_in
+
+Role = GymMembership.Role
+
+# A member pass: "GM-" plus 24 hex characters (the "GM-" may be dropped by a scanner).
+QR_SHAPE = re.compile(r"^(GM-)?[0-9a-f]{24}$", re.IGNORECASE)
+
+
+class AttendanceViewSet(TenantModelViewSet):
+    queryset = Attendance.objects.select_related("member")
+    serializer_class = AttendanceSerializer
+    pagination_class = StandardPagination
+    read_perm = "check_in"
+    write_perm = "check_in"
+    # Check in (POST) and, for the owner only, remove a mistaken one (DELETE).
+    http_method_names = ["get", "post", "delete", "head", "options"]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()  # already limited to request.gym
+        member = self.request.query_params.get("member")
+        if member and member.isdigit():
+            queryset = queryset.filter(member_id=member)
+
+        exact = date_param(self.request, "date")
+        date_from = date_param(self.request, "date_from")
+        date_to = date_param(self.request, "date_to")
+        if exact:
+            queryset = queryset.filter(date=exact)
+        if date_from:
+            queryset = queryset.filter(date__gte=date_from)
+        if date_to:
+            queryset = queryset.filter(date__lte=date_to)
+        return queryset
+
+    def _record(self, request, member, override, method):
+        """The one place a check-in is saved, for manual and scanned visits alike."""
+        # The visit and its CP are saved together, or not at all.
+        with transaction.atomic():
+            attendance, subscription, today = check_in(
+                gym=request.gym,
+                member=member,
+                user=request.user,
+                override=override,
+                method=method,
+            )
+            loyalty = award_checkin_cp(
+                gym=request.gym, member=member, attendance=attendance, today=today
+            )
+        data = self.get_serializer(attendance).data
+        data["membership"] = (
+            {
+                "plan_name": subscription.plan_name,
+                "end_date": subscription.end_date,
+                "days_left": (subscription.end_date - today).days,
+            }
+            if subscription
+            else None
+        )
+        data["loyalty"] = loyalty
+        return data
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)  # member must be in THIS gym
+        data = self._record(
+            request,
+            serializer.validated_data["member"],
+            serializer.validated_data["override"],
+            Attendance.Method.MANUAL,
+        )
+        return Response(data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"], url_path="scan")
+    def scan(self, request):
+        """Check in by a scanned code. The member is looked up in THIS gym only.
+
+        A member pass (QR / barcode) is always accepted. Anything else is treated
+        as an RFID card number, and only when the owner has switched card
+        check-in on in Settings.
+        """
+        raw = str(request.data.get("token", "")).strip()
+        member = None
+        method = Attendance.Method.QR
+        if raw and (QR_SHAPE.match(raw) or raw[:3].upper() == "GM-"):
+            token = raw[3:] if raw[:3].upper() == "GM-" else raw
+            member = Member.objects.filter(gym=request.gym, qr_token=token.lower()).first()
+        elif raw:
+            if not request.gym.card_checkin_enabled:
+                raise CheckInRefused(
+                    "card_mode_off",
+                    "Card check-in is switched off. The owner can turn it on in Settings.",
+                    status_code=403,
+                )
+            method = Attendance.Method.CARD
+            member = Member.objects.filter(gym=request.gym, card_number=raw.upper()).first()
+        if member is None:
+            raise CheckInRefused("unknown_pass", "This pass is not recognised.", status_code=404)
+
+        member_data = MemberSerializer(member, context={"request": request}).data
+        try:
+            data = self._record(request, member, False, method)
+        except CheckInRefused as refusal:
+            body = dict(refusal.detail)
+            body["member"] = member_data
+            return Response(body, status=refusal.status_code)
+        data["member"] = member_data
+        return Response(data, status=status.HTTP_201_CREATED)
+
+    def destroy(self, request, *args, **kwargs):
+        if request.membership.role != Role.OWNER:
+            raise PermissionDenied("Only the gym owner can remove a check-in.")
+        return super().destroy(request, *args, **kwargs)  # other gyms' rows: 404
+
+    def perform_destroy(self, instance):
+        with transaction.atomic():
+            reverse_checkin_cp(instance)  # take the CP back before the row goes
+            instance.delete()
+
+==================== FILE: backend\attendance\__init__.py ====================
+
+==================== FILE: backend\member_imports\admin.py ====================
+from django.contrib import admin
+
+# Register your models here.
+
+
+==================== FILE: backend\member_imports\apps.py ====================
+from django.apps import AppConfig
+
+
+class MemberImportsConfig(AppConfig):
+    name = "member_imports"
+
+
+==================== FILE: backend\member_imports\models.py ====================
+from django.conf import settings
+from django.db import models
+
+from gyms.tenancy import TenantOwnedModel
+
+
+class MemberImport(TenantOwnedModel):
+    """One bulk-import attempt: the preview, then (maybe) the confirmed result."""
+
+    class Status(models.TextChoices):
+        PREVIEWED = "previewed", "Previewed"
+        COMPLETED = "completed", "Completed"
+
+    filename = models.CharField(max_length=255)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PREVIEWED
+    )
+    total_rows = models.PositiveIntegerField(default=0)
+    valid_count = models.PositiveIntegerField(default=0)
+    invalid_count = models.PositiveIntegerField(default=0)
+    duplicate_count = models.PositiveIntegerField(default=0)
+    imported_count = models.PositiveIntegerField(default=0)
+    skipped_count = models.PositiveIntegerField(default=0)
+    # Per-row results: row number, status, errors, warnings and cleaned data.
+    # The uploaded file itself is not stored.
+    rows = models.JSONField(default=list)
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    undone_at = models.DateTimeField(null=True, blank=True)
+    undone_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.filename} ({self.status})"
+
+==================== FILE: backend\member_imports\parsing.py ====================
+import csv
+import io
+
+MAX_FILE_BYTES = 2 * 1024 * 1024
+MAX_ROWS = 2000
+
+COLUMNS = [
+    "full_name",
+    "phone",
+    "email",
+    "gender",
+    "date_of_birth",
+    "address",
+    "emergency_contact",
+    "membership_plan",
+    "start_date",
+    "end_date",
+    "amount_paid",
+    "payment_method",
+]
+
+# Friendly alternatives people actually type in their sheets.
+HEADER_ALIASES = {
+    "name": "full_name",
+    "member_name": "full_name",
+    "mobile": "phone",
+    "mobile_number": "phone",
+    "phone_number": "phone",
+    "dob": "date_of_birth",
+    "birth_date": "date_of_birth",
+    "emergency": "emergency_contact",
+    "plan": "membership_plan",
+    "amount": "amount_paid",
+    "method": "payment_method",
+    "mode": "payment_method",
+}
+
+
+class ImportFileError(Exception):
+    """A problem with the file as a whole. The message is safe to show the user."""
+
+
+def normalize_header(cell):
+    text = str(cell or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return HEADER_ALIASES.get(text, text)
+
+
+def _blank(value):
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _read_csv(uploaded):
+    data = uploaded.read()
+    for encoding in ("utf-8-sig", "cp1252"):  # Excel's CSV is often Windows-1252
+        try:
+            text = data.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        raise ImportFileError("Could not read the text encoding. Save it as CSV UTF-8.")
+    return csv.reader(io.StringIO(text))
+
+
+def _read_xlsx(uploaded):
+    from openpyxl import load_workbook
+
+    try:
+        workbook = load_workbook(uploaded, read_only=True, data_only=True)
+    except Exception as exc:  # a corrupt file, or not really an .xlsx
+        raise ImportFileError("Could not read this Excel file.") from exc
+    try:
+        if not workbook.worksheets:
+            raise ImportFileError("The Excel file has no sheets.")
+        yield from workbook.worksheets[0].iter_rows(values_only=True)
+    finally:
+        workbook.close()
+
+
+def read_table(uploaded):
+    """Return ([(row_number, {column: value}), ...], ignored_column_names).
+
+    Row numbers match the spreadsheet: the header is row 1, the first member row 2.
+    """
+    if uploaded.size > MAX_FILE_BYTES:
+        raise ImportFileError(
+            f"The file is too large (the limit is {MAX_FILE_BYTES // (1024 * 1024)} MB)."
+        )
+    name = (uploaded.name or "").lower()
+    if name.endswith(".csv"):
+        source = _read_csv(uploaded)
+    elif name.endswith(".xlsx"):
+        source = _read_xlsx(uploaded)
+    else:
+        raise ImportFileError("Upload a .csv or .xlsx file.")
+
+    try:
+        iterator = iter(source)
+        try:
+            header_cells = next(iterator)
+        except StopIteration:
+            raise ImportFileError("The file is empty.")
+
+        headers = [normalize_header(cell) for cell in header_cells]
+        missing = [c for c in ("full_name", "phone") if c not in headers]
+        if missing:
+            raise ImportFileError("Missing required column(s): " + ", ".join(missing) + ".")
+        ignored = [
+            str(cell)
+            for cell, header in zip(header_cells, headers)
+            if header not in COLUMNS and not _blank(cell)
+        ]
+
+        rows = []
+        for row_number, cells in enumerate(iterator, start=2):
+            if row_number > MAX_ROWS * 3:
+                raise ImportFileError("The file has too many empty or extra rows.")
+            record = {h: c for h, c in zip(headers, cells) if h in COLUMNS}
+            if all(_blank(value) for value in record.values()):
+                continue  # skip blank lines, but keep real row numbers
+            if len(rows) >= MAX_ROWS:
+                raise ImportFileError(
+                    f"Too many rows (the limit is {MAX_ROWS}). Split the file and import in parts."
+                )
+            rows.append((row_number, record))
+    except csv.Error as exc:
+        raise ImportFileError("The CSV file is malformed.") from exc
+
+    if not rows:
+        raise ImportFileError("No member rows were found below the header.")
+    return rows, ignored
+
+==================== FILE: backend\member_imports\rollback.py ====================
+from datetime import timedelta
+
+from django.db import transaction
+from django.utils import timezone
+from rest_framework.exceptions import ValidationError
+
+from attendance.models import Attendance
+from members.models import Member
+from memberships.models import MemberSubscription
+from payments.models import Payment
+
+from .models import MemberImport
+
+UNDO_HOURS = 24
+
+
+def undo_import(*, record_id, gym, user):
+    """Reverse a completed import without deleting anything.
+
+    Imported payments are voided, imported memberships cancelled and imported
+    members deactivated, so the audit trail stays complete.
+    """
+    with transaction.atomic():
+        record = MemberImport.objects.select_for_update().get(pk=record_id, gym=gym)
+        now = timezone.now()
+
+        if record.status != MemberImport.Status.COMPLETED:
+            raise ValidationError("Only a completed import can be undone.")
+        if record.undone_at:
+            raise ValidationError("This import was already undone.")
+        if now - record.confirmed_at > timedelta(hours=UNDO_HOURS):
+            raise ValidationError(f"An import can only be undone within {UNDO_HOURS} hours.")
+
+        phones = [
+            row["data"].get("phone")
+            for row in record.rows
+            if row.get("status") == "imported" and row.get("data", {}).get("phone")
+        ]
+        window_end = record.confirmed_at + timedelta(minutes=5)
+        members = list(
+            Member.objects.filter(
+                gym=gym,
+                phone__in=phones,
+                created_at__gte=record.created_at,
+                created_at__lte=window_end,
+            )
+        )
+        if len(members) != record.imported_count:
+            raise ValidationError(
+                "The imported members could not be matched safely, so nothing was changed."
+            )
+
+        ids = [m.id for m in members]
+        if Attendance.objects.filter(gym=gym, member_id__in=ids).exists():
+            raise ValidationError("Some of these members have already checked in, so the import cannot be undone.")
+
+        cutoff = record.confirmed_at + timedelta(minutes=2)
+        later_payment = Payment.objects.filter(
+            gym=gym, member_id__in=ids, created_at__gt=cutoff
+        ).exists()
+        later_plan = MemberSubscription.objects.filter(
+            gym=gym, member_id__in=ids, created_at__gt=cutoff
+        ).exists()
+        if later_payment or later_plan:
+            raise ValidationError(
+                "Some of these members have new payments or plans since the import, so it cannot be undone."
+            )
+
+        Payment.objects.filter(gym=gym, member_id__in=ids, is_void=False).update(
+            is_void=True,
+            void_reason="Import undone",
+            voided_at=now,
+            voided_by=user,
+        )
+        MemberSubscription.objects.filter(
+            gym=gym, member_id__in=ids, is_cancelled=False
+        ).update(is_cancelled=True)
+        Member.objects.filter(pk__in=ids).update(is_active=False)
+
+        record.undone_at = now
+        record.undone_by = user
+        record.save(update_fields=["undone_at", "undone_by"])
+        return record
+
+==================== FILE: backend\member_imports\serializers.py ====================
+from datetime import timedelta
+
+from django.utils import timezone
+from rest_framework import serializers
+
+from .models import MemberImport
+
+SUMMARY_FIELDS = [
+    "id", "filename", "status", "total_rows", "valid_count", "invalid_count",
+    "duplicate_count", "imported_count", "skipped_count", "created_at",
+    "confirmed_at", "undone_at", "created_by_name", "can_undo",
+]
+
+
+class ImportSummarySerializer(serializers.ModelSerializer):
+    created_by_name = serializers.SerializerMethodField()
+    can_undo = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MemberImport
+        fields = SUMMARY_FIELDS
+        read_only_fields = SUMMARY_FIELDS
+
+    def get_created_by_name(self, obj):
+        user = obj.created_by
+        if user is None:
+            return ""
+        full = getattr(user, "get_full_name", None)
+        name = full() if callable(full) else ""
+        return (name or "").strip() or getattr(user, "email", "") or ""
+
+    def get_can_undo(self, obj):
+        return bool(
+            obj.status == MemberImport.Status.COMPLETED
+            and obj.confirmed_at
+            and not obj.undone_at
+            and timezone.now() - obj.confirmed_at <= timedelta(hours=24)
+        )
+
+
+class ImportDetailSerializer(ImportSummarySerializer):
+    class Meta(ImportSummarySerializer.Meta):
+        fields = SUMMARY_FIELDS + ["rows"]
+        read_only_fields = fields
+
+==================== FILE: backend\member_imports\services.py ====================
+from datetime import date, timedelta
+from decimal import Decimal
+
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+from rest_framework.exceptions import APIException
+
+from gyms.timeutils import gym_today
+from members.models import Member
+from memberships.models import MemberSubscription, MembershipPlan
+from payments.models import Payment
+
+from .models import MemberImport
+from .parsing import read_table
+from .validation import validate_rows
+
+PREVIEW_TTL = timedelta(hours=24)
+
+
+class ImportRefused(APIException):
+    """A refusal the frontend can recognise by its 'code'."""
+
+    def __init__(self, code, message, status_code=409):
+        self.status_code = status_code
+        super().__init__(detail={"code": code, "detail": message}, code=code)
+
+
+class _RowFailed(Exception):
+    pass
+
+
+def create_preview(*, gym, user, uploaded):
+    """Read and validate the file. Saves only the preview, never any members."""
+    rows, ignored = read_table(uploaded)
+    results = validate_rows(gym, rows, gym_today(gym))
+
+    def count(status):
+        return sum(1 for row in results if row["status"] == status)
+
+    record = MemberImport.objects.create(
+        gym=gym,
+        filename=(uploaded.name or "upload")[:255],
+        total_rows=len(results),
+        valid_count=count("valid"),
+        invalid_count=count("invalid"),
+        duplicate_count=count("duplicate"),
+        rows=results,
+        created_by=user,
+    )
+    return record, ignored
+
+
+def _import_row(*, gym, user, record, data, plans):
+    member = Member.objects.create(
+        gym=gym,
+        created_by=user,
+        full_name=data["full_name"],
+        phone=data["phone"],
+        email=data["email"],
+        gender=data["gender"],
+        date_of_birth=date.fromisoformat(data["date_of_birth"]) if data["date_of_birth"] else None,
+        address=data["address"],
+        emergency_contact=data["emergency_contact"],
+    )
+    subscription = None
+    if data["plan_id"]:
+        plan = plans.get(data["plan_id"])
+        if plan is None:
+            raise _RowFailed("The plan no longer exists.")
+        subscription = MemberSubscription.objects.create(
+            gym=gym,
+            member=member,
+            plan=plan,
+            plan_name=plan.name,
+            price=plan.price,
+            start_date=date.fromisoformat(data["start_date"]),
+            end_date=date.fromisoformat(data["end_date"]),
+            created_by=user,
+        )
+    if data["amount"]:
+        Payment.objects.create(
+            gym=gym,
+            member=member,
+            subscription=subscription,
+            amount=Decimal(data["amount"]),
+            method=data["method"],
+            paid_on=date.fromisoformat(data["paid_on"]),
+            notes=f"Imported (batch {record.id})",
+            received_by=user,
+        )
+    return member
+
+
+def confirm_import(*, record_id, gym, user):
+    with transaction.atomic():
+        # Lock the row so a double-click can't import everything twice.
+        record = MemberImport.objects.select_for_update().get(pk=record_id, gym=gym)
+        if record.status != MemberImport.Status.PREVIEWED:
+            raise ImportRefused("already_confirmed", "This import has already been completed.")
+        if record.created_at < timezone.now() - PREVIEW_TTL:
+            raise ImportRefused(
+                "preview_expired", "This preview is more than 24 hours old. Upload the file again."
+            )
+
+        plans = {p.id: p for p in MembershipPlan.objects.filter(gym=gym)}
+        known_phones = set(Member.objects.filter(gym=gym).values_list("phone", flat=True))
+        imported = skipped = 0
+
+        for row in record.rows:
+            if row["status"] != "valid":
+                continue  # invalid and duplicate rows are never imported
+            data = row["data"]
+            if data["phone"] in known_phones:
+                row["status"] = "skipped"
+                row["errors"] = ["A member with this phone was added after the preview."]
+                skipped += 1
+                continue
+            try:
+                with transaction.atomic():  # a failing row rolls back only itself
+                    member = _import_row(
+                        gym=gym, user=user, record=record, data=data, plans=plans
+                    )
+            except _RowFailed as exc:
+                row["status"], row["errors"] = "skipped", [str(exc)]
+                skipped += 1
+            except IntegrityError:
+                row["status"] = "skipped"
+                row["errors"] = ["Could not be saved (it may have been added at the same time)."]
+                skipped += 1
+            else:
+                row["status"], row["member_id"] = "imported", member.id
+                known_phones.add(data["phone"])
+                imported += 1
+
+        record.status = MemberImport.Status.COMPLETED
+        record.imported_count = imported
+        record.skipped_count = skipped
+        record.confirmed_by = user
+        record.confirmed_at = timezone.now()
+        record.save()
+    return record
+
+==================== FILE: backend\member_imports\urls.py ====================
+from rest_framework.routers import DefaultRouter
+
+from .views import MemberImportViewSet
+
+router = DefaultRouter()
+router.register("imports", MemberImportViewSet, basename="member-import")
+
+urlpatterns = router.urls
+
+==================== FILE: backend\member_imports\validation.py ====================
+from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import validate_email
+
+from members.models import Member
+from members.phone import PHONE_PATTERN, clean_phone
+from memberships.models import MembershipPlan
+
+GENDERS = {"male": "male", "m": "male", "female": "female", "f": "female", "other": "other"}
+METHODS = {
+    "cash": "cash",
+    "upi": "upi",
+    "bank transfer": "bank_transfer",
+    "bank_transfer": "bank_transfer",
+    "bank": "bank_transfer",
+}
+DATE_FORMATS = ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y")
+DATE_HINT = "a date such as 2026-11-30 or 30-11-2026"
+MAX_AMOUNT = Decimal("100000000")
+MAX_FUTURE_DAYS = 365
+
+
+def _blank(value):
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _text(value):
+    return "" if value is None else str(value).strip()
+
+
+def _phone_text(value):
+    # Excel often stores phone numbers as numbers (9876543210 or 9876543210.0).
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return "" if value is None else str(value).strip()
+
+
+def _parse_date(value):
+    if isinstance(value, datetime):  # check first: datetime is a kind of date
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = _text(value)
+    for fmt in DATE_FORMATS:
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _parse_amount(value):
+    text = str(value) if isinstance(value, (int, float)) else _text(value).replace(",", "")
+    try:
+        amount = Decimal(text)
+    except InvalidOperation:
+        return None
+    return amount if amount.is_finite() else None
+
+
+def _person(record, today, errors):
+    full_name = _text(record.get("full_name"))
+    if not full_name:
+        errors.append("full_name is required.")
+    elif len(full_name) > 150:
+        errors.append("full_name is longer than 150 characters.")
+
+    phone_raw = _phone_text(record.get("phone"))
+    phone = clean_phone(phone_raw)
+    if not phone:
+        errors.append("phone is required.")
+    elif not PHONE_PATTERN.match(phone):
+        errors.append(f"phone '{phone_raw}' is not a valid phone number.")
+
+    email = _text(record.get("email"))
+    if email:
+        try:
+            if len(email) > 254:
+                raise DjangoValidationError("too long")
+            validate_email(email)
+        except DjangoValidationError:
+            errors.append(f"email '{email}' is not valid.")
+
+    gender = ""
+    gender_raw = _text(record.get("gender")).casefold()
+    if gender_raw:
+        gender = GENDERS.get(gender_raw, "")
+        if not gender:
+            errors.append("gender must be male, female or other.")
+
+    dob = ""
+    if not _blank(record.get("date_of_birth")):
+        parsed = _parse_date(record.get("date_of_birth"))
+        if parsed is None:
+            errors.append(f"date_of_birth must be {DATE_HINT}.")
+        elif parsed > today:
+            errors.append("date_of_birth cannot be in the future.")
+        else:
+            dob = parsed.isoformat()
+
+    address = _text(record.get("address"))
+    if len(address) > 255:
+        errors.append("address is longer than 255 characters.")
+    emergency = _text(record.get("emergency_contact"))
+    if len(emergency) > 150:
+        errors.append("emergency_contact is longer than 150 characters.")
+
+    return {
+        "full_name": full_name,
+        "phone": phone,
+        "email": email,
+        "gender": gender,
+        "date_of_birth": dob,
+        "address": address,
+        "emergency_contact": emergency,
+    }
+
+
+def _membership(record, plans, today, errors, warnings):
+    """Return (subscription_or_None, parsed_start_date_or_None, matched_plan_or_None)."""
+    plan_name = _text(record.get("membership_plan"))
+    start_raw, end_raw = record.get("start_date"), record.get("end_date")
+    errors_before = len(errors)
+
+    plan = None
+    if plan_name:
+        plan = plans.get(plan_name.casefold())
+        if plan is None:
+            errors.append(f"membership_plan '{plan_name}' does not match any plan in your gym.")
+
+    start = end = None
+    if not _blank(start_raw):
+        start = _parse_date(start_raw)
+        if start is None:
+            errors.append(f"start_date must be {DATE_HINT}.")
+        elif start > today + timedelta(days=MAX_FUTURE_DAYS):
+            errors.append(f"start_date cannot be more than {MAX_FUTURE_DAYS} days in the future.")
+
+    if not _blank(end_raw):
+        end = _parse_date(end_raw)
+        if end is None:
+            errors.append(f"end_date must be {DATE_HINT}.")
+    if start and end and end < start:
+        errors.append("end_date is before start_date.")
+
+    subscription = None
+    clean = len(errors) == errors_before
+    if plan and start and clean:
+        subscription = {
+            "plan": plan,
+            "start": start,
+            "end": end or start + timedelta(days=plan.duration_days - 1),
+        }
+    elif clean and (plan_name or not _blank(start_raw) or not _blank(end_raw)):
+        # Never create a membership from incomplete information.
+        warnings.append("Membership not created: both membership_plan and start_date are needed.")
+    return subscription, start, plan
+
+
+def _payment(record, start, plan, today, errors):
+    raw = record.get("amount_paid")
+    if _blank(raw):
+        return None
+    amount = _parse_amount(raw)
+    if amount is None:
+        errors.append("amount_paid must be a number.")
+        return None
+    if amount < 0:
+        errors.append("amount_paid cannot be negative.")
+        return None
+    if amount == 0:
+        return None  # nothing was paid, so no payment record
+    if amount.as_tuple().exponent < -2:
+        errors.append("amount_paid can have at most 2 decimal places.")
+        return None
+    if amount >= MAX_AMOUNT:
+        errors.append("amount_paid is too large.")
+        return None
+    if plan is not None and amount > plan.price:
+        errors.append(f"amount_paid ({amount}) cannot exceed the plan price ({plan.price}).")
+        return None
+
+    method = METHODS.get(_text(record.get("payment_method")).casefold())
+    if method is None:
+        errors.append("payment_method must be cash, upi or bank transfer when amount_paid is given.")
+    if start is None and _blank(record.get("start_date")):
+        errors.append("start_date is needed with amount_paid (it is used as the payment date).")
+    if method is None or start is None:
+        return None
+    # A payment can't be dated in the future, so advance payments use today.
+    return {"amount": amount, "method": method, "paid_on": min(start, today)}
+
+
+def validate_rows(gym, rows, today):
+    """Check every row. Nothing is written to the database here."""
+    existing = dict(
+        Member.objects.filter(gym=gym).values_list("phone", "full_name")
+    )
+    plans = {p.name.casefold(): p for p in MembershipPlan.objects.filter(gym=gym)}
+    seen_in_file = {}
+    results = []
+
+    for row_number, record in rows:
+        errors, warnings = [], []
+        person = _person(record, today, errors)
+        subscription, start, plan = _membership(record, plans, today, errors, warnings)
+        payment = _payment(record, start, plan, today, errors)
+
+        status = "invalid" if errors else "valid"
+        if status == "valid":
+            phone = person["phone"]
+            if phone in existing:
+                status = "duplicate"
+                errors.append(
+                    f"A member with this phone already exists in your gym ({existing[phone]}). "
+                    "It will not be changed."
+                )
+            elif phone in seen_in_file:
+                status = "duplicate"
+                errors.append(
+                    f"This phone number already appears in row {seen_in_file[phone]} of this file."
+                )
+            else:
+                seen_in_file[phone] = row_number
+
+        data = dict(person)
+        data.update(
+            plan_id=subscription["plan"].id if subscription else None,
+            plan_name=subscription["plan"].name if subscription else "",
+            start_date=subscription["start"].isoformat() if subscription else "",
+            end_date=subscription["end"].isoformat() if subscription else "",
+            amount=str(payment["amount"]) if payment else "",
+            method=payment["method"] if payment else "",
+            paid_on=payment["paid_on"].isoformat() if payment else "",
+        )
+        results.append(
+            {
+                "row": row_number,
+                "status": status,
+                "errors": errors,
+                "warnings": warnings,
+                "data": data,
+            }
+        )
+    return results
+
+==================== FILE: backend\member_imports\views.py ====================
+import csv
+
+from django.http import HttpResponse
+from rest_framework import status
+from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
+
+from gyms.models import GymMembership
+from gyms.pagination import StandardPagination
+from gyms.tenancy import TenantModelViewSet
+
+from .models import MemberImport
+from .parsing import COLUMNS, ImportFileError
+from .rollback import undo_import
+from .serializers import ImportDetailSerializer, ImportSummarySerializer
+from .services import confirm_import, create_preview
+
+Role = GymMembership.Role
+
+EXAMPLE_ROW = [
+    "Rahul Patil", "9876543210", "rahul@example.com", "male", "1998-05-14",
+    "Gandhi Road, Solapur", "9876500000", "Monthly", "2026-11-01", "2026-11-30",
+    "1500", "upi",
+]  # fmt: skip
+
+
+class MemberImportViewSet(TenantModelViewSet):
+    queryset = MemberImport.objects.select_related("created_by")
+    pagination_class = StandardPagination
+    # Bulk import is powerful, so it is owner-only.
+    read_roles = (Role.OWNER,)
+    write_roles = (Role.OWNER,)
+    http_method_names = ["get", "post", "head", "options"]
+
+    def get_serializer_class(self):
+        if self.action == "list":
+            return ImportSummarySerializer
+        return ImportDetailSerializer
+
+    def create(self, request, *args, **kwargs):
+        uploaded = request.FILES.get("file")
+        if uploaded is None:
+            raise ValidationError({"file": "Attach a .csv or .xlsx file in the 'file' field."})
+        try:
+            record, ignored = create_preview(
+                gym=request.gym, user=request.user, uploaded=uploaded
+            )
+        except ImportFileError as exc:
+            raise ValidationError({"file": str(exc)})
+        data = self.get_serializer(record).data
+        data["ignored_columns"] = ignored
+        return Response(data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
+    def confirm(self, request, pk=None):
+        record = self.get_object()  # other gyms' imports are 404 here
+        record = confirm_import(record_id=record.pk, gym=request.gym, user=request.user)
+        return Response(self.get_serializer(record).data)
+
+    @action(detail=True, methods=["post"])
+    def undo(self, request, pk=None):
+        record = self.get_object()
+        record = undo_import(record_id=record.pk, gym=request.gym, user=request.user)
+        return Response(self.get_serializer(record).data)
+
+    @action(detail=False, methods=["get"], url_path="template")
+    def template(self, request):
+        response = HttpResponse(content_type="text/csv")
+        response["Content-Disposition"] = 'attachment; filename="member_import_template.csv"'
+        writer = csv.writer(response)
+        writer.writerow(COLUMNS)
+        writer.writerow(EXAMPLE_ROW)
+        return response
+
+
+==================== FILE: backend\member_imports\__init__.py ====================
+
+==================== FILE: backend\reports\admin.py ====================
+from django.contrib import admin
+
+# Register your models here.
+
+
+==================== FILE: backend\reports\apps.py ====================
+from django.apps import AppConfig
+
+
+class ReportsConfig(AppConfig):
+    name = "reports"
+
+
+==================== FILE: backend\reports\models.py ====================
+from django.db import models
+
+# Create your models here.
+
+
+==================== FILE: backend\reports\reward_alerts.py ====================
+from datetime import timedelta
+from itertools import groupby
+
+from loyalty.models import LoyaltyConfig, PointTransaction, RewardTier
+
+REWARD_ALERT_DAYS = 7  # how long a "member earned a reward" alert stays in the bell
+MAX_REWARD_ALERTS = 10
+
+
+def reward_alerts(gym, day_start):
+    """Members who just earned enough CP for a renewal coupon (this gym only).
+
+    An alert exists when one CP earning (a check-in or plan bonus) moved the member's
+    balance across a coupon's CP line inside the last REWARD_ALERT_DAYS days, and the
+    member still has enough CP for it today. The ledger is walked backwards from the
+    member's current balance, so spending CP later removes the alert.
+    """
+    if LoyaltyConfig.objects.filter(gym=gym, is_enabled=False).exists():
+        return []
+    tiers = list(
+        RewardTier.objects.filter(
+            gym=gym,
+            is_active=True,
+            reward_type=RewardTier.RewardType.MEMBERSHIP_DISCOUNT,
+        ).order_by("-cp_required")  # biggest first, so the best coupon reached wins
+    )
+    if not tiers:
+        return []
+
+    since = day_start - timedelta(days=REWARD_ALERT_DAYS - 1)
+    rows = (
+        PointTransaction.objects.filter(gym=gym, created_at__gte=since, member__is_active=True)
+        .select_related("member")
+        .order_by("member_id", "-id")
+    )
+
+    found = []
+    for _member_id, group in groupby(rows, key=lambda r: r.member_id):
+        entries = list(group)  # newest first
+        member = entries[0].member
+        after = member.cp_balance
+        for tx in entries:
+            before = after - tx.cp_amount
+            if tx.cp_amount > 0:
+                tier = next((t for t in tiers if before < t.cp_required <= after), None)
+                if tier is not None and member.cp_balance >= tier.cp_required:
+                    found.append(
+                        (
+                            tx.id,
+                            {
+                                "id": f"reward-{member.id}-{tier.id}-{tx.id}",
+                                "kind": "reward",
+                                "member": member.id,
+                                "full_name": member.full_name,
+                                "tier_name": tier.name,
+                                "cp_required": tier.cp_required,
+                                "discount_percent": tier.discount_percent,
+                                "cp_balance": member.cp_balance,
+                            },
+                        )
+                    )
+                    break
+            after = before
+
+    found.sort(key=lambda pair: pair[0], reverse=True)
+    return [item for _tx_id, item in found[:MAX_REWARD_ALERTS]]
+
+==================== FILE: backend\reports\statistics.py ====================
+from collections import defaultdict
+from datetime import datetime, time, timedelta
+from decimal import Decimal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from django.core.exceptions import ObjectDoesNotExist
+from django.db.models import Count, DecimalField, Q, Sum, Value
+from django.db.models.functions import Coalesce, ExtractHour
+from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from attendance.models import Attendance
+from gyms.models import GymMembership
+from gyms.params import date_param
+from gyms.tenancy import HasGymAccess
+from gyms.timeutils import gym_today
+from members.models import Member
+from memberships.models import MemberSubscription
+from payments.models import Payment
+
+Role = GymMembership.Role
+
+GROUPS = ("day", "week", "month")
+MAX_DAYS = 3660  # about 10 years
+
+
+def _period_key(day, group):
+    """The first day of the week or month that `day` falls in (Monday weeks)."""
+    if group == "week":
+        return day - timedelta(days=day.weekday())
+    if group == "month":
+        return day.replace(day=1)
+    return day
+
+
+class StatisticsView(APIView):
+    """History and growth numbers for the Statistics page. Owner only.
+
+    Query: date_from, date_to (default: last 30 days), group = day | week | month.
+
+    renewal.ended    = plans whose last day fell in the range and is already over
+    renewal.renewed  = of those, plans after which the member bought another plan
+                       (at any time, up to today). Churned = ended - renewed.
+    plans.renewals   = plans that started in the range and are not the member's first
+    Cancelled plans and voided payments never count.
+    """
+
+    permission_classes = [HasGymAccess]
+    read_perm = "view_revenue"
+
+    def get(self, request):
+        gym = request.gym
+        today = gym_today(gym)
+        date_from = date_param(request, "date_from") or today - timedelta(days=29)
+        date_to = date_param(request, "date_to") or today
+        if date_from > date_to:
+            raise ValidationError({"date_from": "Must not be after date_to."})
+        if (date_to - date_from).days > MAX_DAYS:
+            raise ValidationError("Choose a range of 10 years or less.")
+        group = request.query_params.get("group", "day")
+        if group not in GROUPS:
+            raise ValidationError({"group": "Use day, week or month."})
+
+        try:
+            tz = ZoneInfo(gym.settings.timezone)
+        except (ObjectDoesNotExist, ZoneInfoNotFoundError):
+            tz = ZoneInfo("UTC")
+        start = datetime.combine(date_from, time.min, tzinfo=tz)
+        end = datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=tz)
+
+        series = defaultdict(
+            lambda: {"new_members": 0, "first_purchases": 0, "renewals": 0}
+        )
+
+        # New members, counted on the gym's own calendar days.
+        new_members = 0
+        joined = Member.objects.filter(
+            gym=gym, created_at__gte=start, created_at__lt=end
+        ).values_list("created_at", flat=True)
+        for created in joined:
+            day = created.astimezone(tz).date()
+            series[_period_key(day, group)]["new_members"] += 1
+            new_members += 1
+        members_at_start = Member.objects.filter(gym=gym, created_at__lt=start).count()
+
+        # Plans sold (first purchase or renewal) and how many ended plans were renewed.
+        plans_by_member = defaultdict(list)
+        for member_id, plan_start, plan_end in (
+            MemberSubscription.objects.filter(gym=gym, is_cancelled=False)
+            .order_by("member_id", "start_date", "id")
+            .values_list("member_id", "start_date", "end_date")
+        ):
+            plans_by_member[member_id].append((plan_start, plan_end))
+
+        first_purchases = renewals = ended = renewed = 0
+        for plans in plans_by_member.values():
+            for i, (plan_start, plan_end) in enumerate(plans):
+                if date_from <= plan_start <= date_to:
+                    key = _period_key(plan_start, group)
+                    if i == 0:
+                        first_purchases += 1
+                        series[key]["first_purchases"] += 1
+                    else:
+                        renewals += 1
+                        series[key]["renewals"] += 1
+                if date_from <= plan_end <= date_to and plan_end < today:
+                    ended += 1
+                    if i < len(plans) - 1:  # a later plan exists
+                        renewed += 1
+        rate = round(renewed * 100 / ended, 1) if ended else None
+
+        # Check-ins by hour of the gym's day.
+        hours = {
+            r["hour"]: r["count"]
+            for r in Attendance.objects.filter(
+                gym=gym, date__gte=date_from, date__lte=date_to
+            )
+            .annotate(hour=ExtractHour("checked_in_at", tzinfo=tz))
+            .values("hour")
+            .annotate(count=Count("id"))
+            .order_by()
+        }
+        peak_hours = [{"hour": h, "count": hours.get(h, 0)} for h in range(24)]
+
+        # Money per paying member.
+        paid = Payment.objects.filter(
+            gym=gym, is_void=False, paid_on__gte=date_from, paid_on__lte=date_to
+        ).aggregate(total=Sum("amount"), members=Count("member", distinct=True))
+        revenue_total = paid["total"] or Decimal("0.00")
+        paying = paid["members"] or 0
+        average = (
+            (revenue_total / paying).quantize(Decimal("0.01")) if paying else Decimal("0.00")
+        )
+
+        # ---- Extra statistics (8 Dec 2026): retention, collection, growth ----
+        def running(plans, day):
+            return any(s <= day <= e for s, e in plans)
+
+        as_of_end = min(date_to, today)
+        start_count = retained = 0
+        if date_from <= today:
+            for plans in plans_by_member.values():
+                if running(plans, date_from):
+                    start_count += 1
+                    if running(plans, as_of_end):
+                        retained += 1
+        retention_rate = round(retained * 100 / start_count, 1) if start_count else None
+
+        lost_members = 0
+        for plans in plans_by_member.values():
+            last_end = max(e for _, e in plans)
+            if date_from <= last_end <= date_to and last_end < today:
+                lost_members += 1
+
+        billed = collected = Decimal("0.00")
+        started = MemberSubscription.objects.filter(
+            gym=gym, is_cancelled=False, start_date__gte=date_from, start_date__lte=date_to
+        ).annotate(
+            paid_amount=Coalesce(
+                Sum("payments__amount", filter=Q(payments__is_void=False)),
+                Value(Decimal("0.00")),
+                output_field=DecimalField(max_digits=12, decimal_places=2),
+            )
+        )
+        for sub in started:
+            billed += sub.price
+            collected += min(sub.paid_amount, sub.price)
+        collection_rate = round(float(collected * 100 / billed), 1) if billed else None
+
+        length = (date_to - date_from).days + 1
+        prev_to = date_from - timedelta(days=1)
+        prev_from = prev_to - timedelta(days=length - 1)
+        prev_total = Payment.objects.filter(
+            gym=gym, is_void=False, paid_on__gte=prev_from, paid_on__lte=prev_to
+        ).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        growth_pct = (
+            round(float((revenue_total - prev_total) * 100 / prev_total), 1) if prev_total else None
+        )
+# Revenue & subscriptions sold by plan (void payments & cancelled plans excluded).
+        plan_sales = {}
+        for sub in started.select_related("plan"):
+            pid = sub.plan_id
+            entry = plan_sales.setdefault(
+                pid,
+                {
+                    "plan_id": pid,
+                    "plan_name": sub.plan_name,
+                    "subscriptions": 0,
+                    "billed": Decimal("0.00"),
+                    "collected": Decimal("0.00"),
+                },
+            )
+            entry["subscriptions"] += 1
+            entry["billed"] += sub.price
+            entry["collected"] += min(sub.paid_amount, sub.price)
+
+        plan_breakdown = sorted(
+            plan_sales.values(),
+            key=lambda r: (r["collected"], r["billed"], r["subscriptions"]),
+            reverse=True,
+        )
+
+        # 7x24 attendance matrix (Monday=0 .. Sunday=6) in the gym's local timezone.
+        matrix = [[0] * 24 for _ in range(7)]
+        for ts in Attendance.objects.filter(
+            gym=gym, date__gte=date_from, date__lte=date_to
+        ).values_list("checked_in_at", flat=True):
+            local_dt = ts.astimezone(tz)
+            matrix[local_dt.weekday()][local_dt.hour] += 1
+        return Response(
+            {
+                "plan_breakdown": plan_breakdown,
+                "weekday_hours": matrix,                
+                "date_from": date_from.isoformat(),
+                "date_to": date_to.isoformat(),
+                "group": group,
+                "new_members": {"total": new_members, "members_at_start": members_at_start},
+                "plans": {"first_purchases": first_purchases, "renewals": renewals},
+                "renewal": {
+                    "ended": ended,
+                    "renewed": renewed,
+                    "churned": ended - renewed,
+                    "rate": rate,
+                },
+                "peak_hours": peak_hours,
+                "retention": {
+                    "members_at_start": start_count,
+                    "retained": retained,
+                    "lost": start_count - retained,
+                    "rate": retention_rate,
+                },
+                "collection": {
+                    "billed": billed,
+                    "collected": collected,
+                    "outstanding": billed - collected,
+                    "rate": collection_rate,
+                },
+                "membership_growth": {
+                    "new_members": new_members,
+                    "lost_members": lost_members,
+                    "net": new_members - lost_members,
+                },
+                "revenue_growth": {
+                    "previous_from": prev_from.isoformat(),
+                    "previous_to": prev_to.isoformat(),
+                    "previous_total": prev_total,
+                    "change": revenue_total - prev_total,
+                    "percent": growth_pct,
+                },
+                "revenue": {
+                    "total": revenue_total,
+                    "paying_members": paying,
+                    "avg_per_paying_member": average,
+                },
+                "by_period": [
+                    {"period": k.isoformat(), **v} for k, v in sorted(series.items())
+                ],
+            }
+        )
+
+
+==================== FILE: backend\reports\urls.py ====================
+from django.urls import path
+
+from .statistics import StatisticsView
+from .views import (
+    AttendanceReportView,
+    DuesReportView,
+    MemberListView,
+    MemberStatsView,
+    PlanDetailReportView,
+    RecentPaymentsView,
+    RenewalReportView,
+    RevenueReportView,
+    AlertsView,
+    SearchView,
+)
+
+urlpatterns = [
+    path("reports/revenue/", RevenueReportView.as_view(), name="report-revenue"),
+    path("reports/attendance/", AttendanceReportView.as_view(), name="report-attendance"),
+    path("reports/renewals/", RenewalReportView.as_view(), name="report-renewals"),
+    path("reports/members/", MemberStatsView.as_view(), name="report-members"),
+    path("reports/member-list/", MemberListView.as_view(), name="report-member-list"),
+    path("reports/plans/<int:plan_id>/", PlanDetailReportView.as_view(), name="report-plan-detail"),
+    path("reports/dues/", DuesReportView.as_view(), name="report-dues"),
+    path("reports/recent-payments/", RecentPaymentsView.as_view(), name="report-recent-payments"),
+    path("reports/alerts/", AlertsView.as_view(), name="report-alerts"),    
+path("reports/search/", SearchView.as_view(), name="report-search"),
+    path("reports/statistics/", StatisticsView.as_view(), name="report-statistics"),
+]
+
+==================== FILE: backend\reports\views.py ====================
+from collections import defaultdict
+import csv
+from datetime import datetime, time, timedelta
+from decimal import Decimal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from django.core.exceptions import ObjectDoesNotExist
+from django.db.models import Count, DecimalField, Exists, Max, OuterRef, Q, Sum, Value
+from django.db.models.functions import Coalesce, TruncDay, TruncMonth, TruncWeek
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from attendance.models import Attendance
+from gyms.models import GymMembership
+from gyms.params import date_param
+from gyms.tenancy import HasGymAccess
+from gyms.timeutils import gym_today
+from loyalty.models import PointTransaction
+from members.models import Member
+from memberships.models import MemberSubscription, MembershipPlan
+from payments.models import Payment
+
+from .reward_alerts import reward_alerts
+
+Role = GymMembership.Role
+
+TRUNC = {"day": TruncDay, "week": TruncWeek, "month": TruncMonth}
+MAX_DAYS = 3660  # about 10 years
+
+
+class RevenueReportView(APIView):
+    """Money received, excluding voided payments. Owner only."""
+
+    permission_classes = [HasGymAccess]
+    read_perm = "view_revenue"
+
+    def get(self, request):
+        today = gym_today(request.gym)
+        date_from = date_param(request, "date_from") or today.replace(day=1)
+        date_to = date_param(request, "date_to") or today
+        if date_from > date_to:
+            raise ValidationError({"date_from": "Must not be after date_to."})
+        if (date_to - date_from).days > MAX_DAYS:
+            raise ValidationError("Choose a range of 10 years or less.")
+
+        group = request.query_params.get("group", "day")
+        if group not in TRUNC:
+            raise ValidationError({"group": "Use day, week or month."})
+
+        # Void payments are never revenue.
+        payments = Payment.objects.filter(
+            gym=request.gym,
+            is_void=False,
+            paid_on__gte=date_from,
+            paid_on__lte=date_to,
+        )
+
+        totals = payments.aggregate(total=Sum("amount"), count=Count("id"))
+
+        by_period = (
+            payments.annotate(period=TRUNC[group]("paid_on"))
+            .values("period")
+            .annotate(total=Sum("amount"), count=Count("id"))
+            .order_by("period")
+        )
+        by_method = (
+            payments.values("method")
+            .annotate(total=Sum("amount"), count=Count("id"))
+            .order_by("method")
+        )
+
+        return Response(
+            {
+                "date_from": date_from.isoformat(),
+                "date_to": date_to.isoformat(),
+                "group": group,
+                "total": totals["total"] or Decimal("0.00"),
+                "count": totals["count"],
+                "by_period": [
+                    {"period": str(r["period"])[:10], "total": r["total"], "count": r["count"]}
+                    for r in by_period
+                ],
+                "by_method": [
+                    {"method": r["method"], "total": r["total"], "count": r["count"]}
+                    for r in by_method
+                ],
+            }
+        )
+
+
+def int_param(request, name, default, low, high):
+    raw = request.query_params.get(name)
+    if raw is None:
+        return default
+    if not raw.isdigit() or not (low <= int(raw) <= high):
+        raise ValidationError({name: f"Use a whole number from {low} to {high}."})
+    return int(raw)
+
+
+class AttendanceReportView(APIView):
+    """Check-ins per day, today's count, busiest weekdays, absent members."""
+
+    permission_classes = [HasGymAccess]
+    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    def get(self, request):
+        today = gym_today(request.gym)
+        date_from = date_param(request, "date_from") or today - timedelta(days=29)
+        date_to = date_param(request, "date_to") or today
+        if date_from > date_to:
+            raise ValidationError({"date_from": "Must not be after date_to."})
+        if (date_to - date_from).days > MAX_DAYS:
+            raise ValidationError("Choose a range of 10 years or less.")
+        absent_days = int_param(request, "absent_days", 14, 1, 365)
+
+        checkins = Attendance.objects.filter(
+            gym=request.gym, date__gte=date_from, date__lte=date_to
+        )
+        per_day = list(
+            checkins.values("date").annotate(count=Count("id")).order_by("date")
+        )
+        weekdays = defaultdict(int)
+        for row in per_day:
+            weekdays[row["date"].strftime("%A")] += row["count"]
+        busiest = sorted(weekdays.items(), key=lambda kv: -kv[1])
+
+        # Active members with no visit in the last `absent_days` days.
+        cutoff = today - timedelta(days=absent_days)
+        last_visit = dict(
+            Attendance.objects.filter(gym=request.gym)
+            .values_list("member_id")
+            .annotate(last=Max("date"))
+        )
+        absent = []
+        # Same meaning of "active" as the Active plans card: a plan is running today.
+        running = MemberSubscription.objects.filter(
+            gym=request.gym,
+            member=OuterRef("pk"),
+            is_cancelled=False,
+            start_date__lte=today,
+            end_date__gte=today,
+        )
+        members_with_plan = Member.objects.filter(
+            gym=request.gym, is_active=True
+        ).filter(Exists(running))
+        for member in members_with_plan:
+            last = last_visit.get(member.id)
+            if last is None or last < cutoff:
+                absent.append(
+                    {
+                        "member": member.id,
+                        "full_name": member.full_name,
+                        "phone": member.phone,
+                        "last_visit": last.isoformat() if last else None,
+                    }
+                )
+        absent.sort(key=lambda r: (r["last_visit"] or ""))
+
+        return Response(
+            {
+                "date_from": date_from.isoformat(),
+                "date_to": date_to.isoformat(),
+                "today_count": Attendance.objects.filter(
+                    gym=request.gym, date=today
+                ).count(),
+                "total": sum(r["count"] for r in per_day),
+                "per_day": [
+                    {"date": r["date"].isoformat(), "count": r["count"]} for r in per_day
+                ],
+                "busiest_weekdays": [{"weekday": d, "count": c} for d, c in busiest],
+                "absent_days": absent_days,
+                "absent_count": len(absent),
+                "absent_members": absent[:50],
+            }
+        )
+
+
+class RenewalReportView(APIView):
+    """Members whose latest subscription ends soon or ended recently."""
+
+    permission_classes = [HasGymAccess]
+    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    def get(self, request):
+        today = gym_today(request.gym)
+        within = int_param(request, "within_days", 7, 1, 90)
+        recent = int_param(request, "recent_days", 30, 1, 365)
+
+        subs = MemberSubscription.objects.filter(
+            gym=request.gym,
+            is_cancelled=False,
+            end_date__gte=today - timedelta(days=recent),
+            member__is_active=True,
+        ).select_related("member")
+
+        latest = {}
+        for sub in subs:
+            if sub.member_id not in latest or sub.end_date > latest[sub.member_id].end_date:
+                latest[sub.member_id] = sub
+
+        def row(sub):
+            return {
+                "member": sub.member_id,
+                "full_name": sub.member.full_name,
+                "phone": sub.member.phone,
+                "plan_name": sub.plan_name,
+                "end_date": sub.end_date.isoformat(),
+                "days_left": (sub.end_date - today).days,
+            }
+
+        ending = [s for s in latest.values() if today <= s.end_date <= today + timedelta(days=within)]
+        expired = [s for s in latest.values() if s.end_date < today]
+        ending.sort(key=lambda s: s.end_date)
+        expired.sort(key=lambda s: s.end_date, reverse=True)
+
+        return Response(
+            {
+                "within_days": within,
+                "recent_days": recent,
+                "ending_soon": [row(s) for s in ending],
+                "recently_expired": [row(s) for s in expired],
+            }
+        )
+
+
+class MemberStatsView(APIView):
+    """Headcounts by membership state. Uses the same date rules as status_on()."""
+
+    permission_classes = [HasGymAccess]
+    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    def get(self, request):
+        gym = request.gym
+        today = gym_today(gym)
+
+        # "New this month" means the gym's own calendar month.
+        try:
+            tz = ZoneInfo(gym.settings.timezone)
+        except (ObjectDoesNotExist, ZoneInfoNotFoundError):
+            tz = ZoneInfo("UTC")
+        month_start = datetime.combine(today.replace(day=1), time.min, tzinfo=tz)
+
+        subs = MemberSubscription.objects.filter(
+            gym=gym, member=OuterRef("pk"), is_cancelled=False
+        )
+        members = Member.objects.filter(gym=gym)
+        live = members.filter(is_active=True).annotate(
+            running=Exists(subs.filter(start_date__lte=today, end_date__gte=today)),
+            current_or_future=Exists(subs.filter(end_date__gte=today)),
+            ever=Exists(
+                MemberSubscription.objects.filter(gym=gym, member=OuterRef("pk"))
+            ),
+        )
+        return Response(
+            {
+                "as_of": today.isoformat(),
+                "total": members.count(),
+                "deactivated": members.filter(is_active=False).count(),
+                "active_members": live.count(),
+                "with_active_subscription": live.filter(running=True).count(),
+                "upcoming_only": live.filter(running=False, current_or_future=True).count(),
+                "expired": live.filter(current_or_future=False, ever=True).count(),
+                "never_subscribed": live.filter(ever=False).count(),
+                "new_this_month": members.filter(created_at__gte=month_start).count(),
+            }
+        )
+
+
+LIST_GROUPS = ("active", "expired", "new", "expiring", "inactive", "checkins")
+
+
+class MemberListView(APIView):
+    """The members behind each dashboard card, with phone and plan details."""
+
+    permission_classes = [HasGymAccess]
+    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    def get(self, request):
+        gym = request.gym
+        today = gym_today(gym)
+        group = request.query_params.get("group")
+        if group not in LIST_GROUPS:
+            raise ValidationError({"group": f"Use one of: {', '.join(LIST_GROUPS)}."})
+
+        subs = MemberSubscription.objects.filter(
+            gym=gym, member=OuterRef("pk"), is_cancelled=False
+        )
+        members = Member.objects.filter(gym=gym).annotate(
+            latest_end=Max(
+                "subscriptions__end_date", filter=Q(subscriptions__is_cancelled=False)
+            )
+        )
+
+        if group == "active":
+            members = members.filter(is_active=True).filter(
+                Exists(subs.filter(start_date__lte=today, end_date__gte=today))
+            )
+        elif group == "expired":
+            ever = MemberSubscription.objects.filter(gym=gym, member=OuterRef("pk"))
+            members = members.filter(is_active=True).filter(
+                ~Exists(subs.filter(end_date__gte=today)), Exists(ever)
+            )
+        elif group == "new":
+            try:
+                tz = ZoneInfo(gym.settings.timezone)
+            except (ObjectDoesNotExist, ZoneInfoNotFoundError):
+                tz = ZoneInfo("UTC")
+            month_start = datetime.combine(today.replace(day=1), time.min, tzinfo=tz)
+            members = members.filter(created_at__gte=month_start)
+        elif group == "expiring":
+            low = int_param(request, "min_days", 3, 0, 90)
+            high = int_param(request, "max_days", 5, 0, 90)
+            if low > high:
+                raise ValidationError({"min_days": "Must not be above max_days."})
+            members = members.filter(
+                is_active=True,
+                latest_end__gte=today + timedelta(days=low),
+                latest_end__lte=today + timedelta(days=high),
+            )
+        elif group == "inactive":
+            # Same rule as the dashboard card: a plan is running and no recent visit.
+            days = int_param(request, "absent_days", 14, 1, 365)
+            cutoff = today - timedelta(days=days)
+            recent = Attendance.objects.filter(
+                gym=gym, member=OuterRef("pk"), date__gte=cutoff
+            )
+            members = members.filter(is_active=True).filter(
+                Exists(subs.filter(start_date__lte=today, end_date__gte=today)),
+                ~Exists(recent),
+            )
+        else:  # checkins today
+            visited = Attendance.objects.filter(gym=gym, date=today).values("member_id")
+            members = members.filter(id__in=visited)
+
+        if group == "expired" and "ended_days_ago" in request.query_params:
+            ago = int_param(request, "ended_days_ago", 1, 1, 365)
+            members = members.filter(latest_end=today - timedelta(days=ago))
+        members = list(members.order_by("full_name")[:200])
+        ids = [m.id for m in members]
+
+        latest_sub = {}
+        for sub in MemberSubscription.objects.filter(
+            gym=gym, member_id__in=ids, is_cancelled=False
+        ).order_by("member_id", "-end_date"):
+            latest_sub.setdefault(sub.member_id, sub)
+        last_visit = dict(
+            Attendance.objects.filter(gym=gym, member_id__in=ids)
+            .values_list("member_id")
+            .annotate(last=Max("date"))
+        )
+
+        rows = []
+        for m in members:
+            sub = latest_sub.get(m.id)
+            last = last_visit.get(m.id)
+            rows.append(
+                {
+                    "member": m.id,
+                    "full_name": m.full_name,
+                    "phone": m.phone,
+                    "is_active": m.is_active,
+                    "plan_name": sub.plan_name if sub else None,
+                    "end_date": sub.end_date.isoformat() if sub else None,
+                    "days_left": (sub.end_date - today).days if sub else None,
+                    "last_visit": last.isoformat() if last else None,
+                }
+            )
+        if group == "expiring":
+            rows.sort(key=lambda r: r["end_date"])
+        if group == "inactive":
+            rows.sort(key=lambda r: r["last_visit"] or "")
+        return Response({"group": group, "count": len(rows), "results": rows})
+
+
+class PlanDetailReportView(APIView):
+    """One plan's details and everyone who bought it: current and previous."""
+
+    permission_classes = [HasGymAccess]
+    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    def get(self, request, plan_id):
+        # Another gym's plan is simply "not found".
+        plan = get_object_or_404(MembershipPlan, id=plan_id, gym=request.gym)
+        today = gym_today(request.gym)
+
+        subs = (
+            MemberSubscription.objects.filter(gym=request.gym, plan=plan)
+            .select_related("member")
+            .order_by("-start_date", "-id")
+        )
+        by_member = {}
+        for sub in subs:
+            by_member.setdefault(sub.member_id, []).append(sub)
+
+        current, previous = [], []
+        for member_subs in by_member.values():
+            states = [(s, s.status_on(today)) for s in member_subs]
+            # Prefer a running purchase, then an upcoming one, else the latest.
+            chosen = (
+                next((p for p in states if p[1] == "active"), None)
+                or next((p for p in states if p[1] == "upcoming"), None)
+                or states[0]
+            )
+            sub, state = chosen
+            row = {
+                "member": sub.member_id,
+                "full_name": sub.member.full_name,
+                "phone": sub.member.phone,
+                "member_is_active": sub.member.is_active,
+                "status": state,
+                "start_date": sub.start_date.isoformat(),
+                "end_date": sub.end_date.isoformat(),
+                "days_left": (sub.end_date - today).days,
+                "price_paid": sub.price,
+                "purchases": len(member_subs),
+            }
+            (current if state in ("active", "upcoming") else previous).append(row)
+
+        current.sort(key=lambda r: r["end_date"])
+        previous.sort(key=lambda r: r["end_date"], reverse=True)
+
+        return Response(
+            {
+                "plan": {
+                    "id": plan.id,
+                    "name": plan.name,
+                    "duration_days": plan.duration_days,
+                    "price": plan.price,
+                    "is_active": plan.is_active,
+                    "created_at": plan.created_at,
+                },
+                "counts": {
+                    "current": len(current),
+                    "previous": len(previous),
+                    "total_purchases": sum(len(v) for v in by_member.values()),
+                },
+                "current": current[:300],
+                "previous": previous[:300],
+            }
+        )
+
+
+class DuesReportView(APIView):
+    """Pending dues: plan price minus payments linked to that plan (void excluded).
+
+    Optional: ?search= (name or phone), ?limit= (1-200, default 200), ?page=.
+    `count` and `total_due` always cover every member with dues.
+    """
+
+    permission_classes = [HasGymAccess]
+    read_perm = "view_payments"
+
+    def get(self, request):
+        gym = request.gym
+        today = gym_today(gym)
+        search = request.query_params.get("search", "").strip()[:50].lower()
+        limit = int_param(request, "limit", 200, 1, 200)
+        page = int_param(request, "page", 1, 1, 100000)
+
+        paid = Coalesce(
+            Sum("payments__amount", filter=Q(payments__is_void=False)),
+            Value(Decimal("0.00")),
+            output_field=DecimalField(max_digits=12, decimal_places=2),
+        )
+        subs = (
+            MemberSubscription.objects.filter(gym=gym, is_cancelled=False)
+            .select_related("member")
+            .annotate(paid_amount=paid)
+            .order_by("member_id", "-start_date", "-id")
+        )
+
+        by_member = {}
+        for sub in subs:
+            due = sub.price - sub.paid_amount
+            if due <= 0:
+                continue
+            row = by_member.get(sub.member_id)
+            if row is None:
+                # Newest unpaid plan comes first, so it names the row.
+                row = by_member[sub.member_id] = {
+                    "member": sub.member_id,
+                    "full_name": sub.member.full_name,
+                    "phone": sub.member.phone,
+                    "subscription": sub.id,
+                    "subscription_due": due,
+                    "plan_name": sub.plan_name,
+                    "end_date": sub.end_date.isoformat(),
+                    "price": Decimal("0.00"),
+                    "paid": Decimal("0.00"),
+                    "due": Decimal("0.00"),
+                    "plans": 0,
+                }
+            row["price"] += sub.price
+            row["paid"] += sub.paid_amount
+            row["due"] += due
+            row["plans"] += 1
+
+        rows = sorted(by_member.values(), key=lambda r: r["due"], reverse=True)
+        matched = rows
+        if search:
+            matched = [
+                r for r in rows
+                if search in r["full_name"].lower() or search in r["phone"]
+            ]
+        start = (page - 1) * limit
+
+        collected = Payment.objects.filter(
+            gym=gym, is_void=False, paid_on=today
+        ).aggregate(total=Sum("amount"))["total"]
+
+        month = {
+            r["method"]: r["total"]
+            for r in Payment.objects.filter(
+                gym=gym,
+                is_void=False,
+                paid_on__gte=today.replace(day=1),
+                paid_on__lte=today,
+            )
+            .values("method")
+            .annotate(total=Sum("amount"))
+        }
+        by_method = {
+            m: month.get(m, Decimal("0.00")) for m in ("upi", "cash", "bank_transfer")
+        }
+
+        return Response(
+            {
+                "as_of": today.isoformat(),
+                "total_due": sum((r["due"] for r in rows), Decimal("0.00")),
+                "count": len(rows),
+                "matched": len(matched),
+                "collected_today": collected or Decimal("0.00"),
+                "collected_month": sum(month.values(), Decimal("0.00")),
+                "month_by_method": by_method,
+                "results": matched[start : start + limit],
+            }
+        )
+
+
+def _csv_safe(value):
+    """Stop Excel from running text that starts like a formula."""
+    text = str(value or "")
+    return "'" + text if text[:1] in ("=", "+", "-", "@") else text
+
+
+class RecentPaymentsView(APIView):
+    """Payments with member names. Filters: search, method, date_from, date_to,
+    voided=true|false, limit (default 30), page. ?export=csv is owner only."""
+
+    permission_classes = [HasGymAccess]
+    read_perm = "view_payments"
+
+    def get(self, request):
+        qp = request.query_params
+        payments = Payment.objects.filter(gym=request.gym).select_related(
+            "member", "subscription", "receipt"
+        )
+        date_from = date_param(request, "date_from")
+        date_to = date_param(request, "date_to")
+        if date_from and date_to and date_from > date_to:
+            raise ValidationError({"date_from": "Must not be after date_to."})
+        if date_from:
+            payments = payments.filter(paid_on__gte=date_from)
+        if date_to:
+            payments = payments.filter(paid_on__lte=date_to)
+        if qp.get("voided") == "true":
+            payments = payments.filter(is_void=True)
+        elif qp.get("voided") == "false":
+            payments = payments.filter(is_void=False)
+        method = qp.get("method")
+        if method in Payment.Method.values:
+            payments = payments.filter(method=method)
+        search = qp.get("search", "").strip()[:50]
+        if search:
+            payments = payments.filter(
+                Q(member__full_name__icontains=search)
+                | Q(member__phone__icontains=search)
+                | Q(reference__icontains=search)
+            )
+        payments = payments.order_by("-paid_on", "-id")
+
+        if qp.get("export") == "csv":
+            if request.membership.role != Role.OWNER:
+                raise PermissionDenied("Only the gym owner can export payments.")
+            response = HttpResponse(content_type="text/csv; charset=utf-8")
+            response["Content-Disposition"] = 'attachment; filename="payments.csv"'
+            response.write("\ufeff")  # lets Excel read the rupee sign and names
+            writer = csv.writer(response)
+            writer.writerow(
+                ["Date", "Receipt", "Member", "Phone", "Amount", "Method",
+                 "Reference", "Plan", "Status"]
+            )
+            for p in payments.iterator():
+                writer.writerow(
+                    [
+                        p.paid_on.strftime("%d-%m-%Y"),
+                        p.receipt.code if hasattr(p, "receipt") else "",
+                        _csv_safe(p.member.full_name),
+                        _csv_safe(p.member.phone),
+                        p.amount,
+                        p.get_method_display(),
+                        _csv_safe(p.reference),
+                        _csv_safe(p.subscription.plan_name if p.subscription else ""),
+                        "Void" if p.is_void else "Paid",
+                    ]
+                )
+            return response
+
+        limit = int_param(request, "limit", 30, 1, 100)
+        page = int_param(request, "page", 1, 1, 100000)
+        start = (page - 1) * limit
+        return Response(
+            {
+                "count": payments.count(),
+                "results": [
+                    {
+                        "id": p.id,
+                        "member": p.member_id,
+                        "full_name": p.member.full_name,
+                        "phone": p.member.phone,
+                        "amount": p.amount,
+                        "method": p.method,
+                        "paid_on": p.paid_on.isoformat(),
+                        "reference": p.reference,
+                        "plan_name": p.subscription.plan_name if p.subscription else None,
+                        "is_void": p.is_void,
+                        "void_reason": p.void_reason,
+                        "receipt_number": p.receipt.code if hasattr(p, "receipt") else None,
+                        "receipt_token": p.receipt.token if hasattr(p, "receipt") else None,
+                    }
+                    for p in payments[start : start + limit]
+                ],
+            }
+        )
+
+
+class AlertsView(APIView):
+    """What needs attention today. Worked out live; nothing is stored.
+
+    expired    = plan ended yesterday (so it is expired as of today)
+    expiring   = plan ends in 3 to 5 days
+    checkin    = member checked in today (with any CP earned)
+    payment    = money received today (void excluded)
+    new_member = joined today
+    """
+
+    permission_classes = [HasGymAccess]
+    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    def get(self, request):
+        gym = request.gym
+        today = gym_today(gym)
+        try:
+            tz = ZoneInfo(gym.settings.timezone)
+        except (ObjectDoesNotExist, ZoneInfoNotFoundError):
+            tz = ZoneInfo("UTC")
+        day_start = datetime.combine(today, time.min, tzinfo=tz)
+
+        # Only the member's newest plan counts, like the dashboard cards.
+        latest = {}
+        subs = MemberSubscription.objects.filter(
+            gym=gym,
+            is_cancelled=False,
+            member__is_active=True,
+            end_date__gte=today - timedelta(days=1),
+        ).select_related("member")
+        for sub in subs:
+            if sub.member_id not in latest or sub.end_date > latest[sub.member_id].end_date:
+                latest[sub.member_id] = sub
+
+        results = []
+        for sub in sorted(latest.values(), key=lambda s: s.end_date):
+            days_left = (sub.end_date - today).days
+            if days_left == -1:
+                kind = "expired"
+            elif 3 <= days_left <= 5:
+                kind = "expiring"
+            else:
+                continue
+            results.append(
+                {
+                    "id": f"{kind}-{sub.member_id}-{sub.end_date.isoformat()}",
+                    "kind": kind,
+                    "member": sub.member_id,
+                    "full_name": sub.member.full_name,
+                    "plan_name": sub.plan_name,
+                    "end_date": sub.end_date.isoformat(),
+                    "days_left": days_left,
+                }
+            )
+
+        checkins = list(
+            Attendance.objects.filter(gym=gym, date=today)
+            .select_related("member")
+            .order_by("-checked_in_at", "-id")[:10]
+        )
+        cp_by_ref = dict(
+            PointTransaction.objects.filter(
+                gym=gym,
+                source_type=PointTransaction.SourceType.CHECKIN,
+                reference_id__in=[f"att-{c.id}" for c in checkins],
+            ).values_list("reference_id", "cp_amount")
+        )
+        for c in checkins:
+            results.append(
+                {
+                    "id": f"checkin-{c.id}",
+                    "kind": "checkin",
+                    "member": c.member_id,
+                    "full_name": c.member.full_name,
+                    "method": c.method,
+                    "cp_earned": cp_by_ref.get(f"att-{c.id}", 0),
+                }
+            )
+
+        payments = (
+            Payment.objects.filter(gym=gym, is_void=False, paid_on=today)
+            .select_related("member")
+            .order_by("-id")[:10]
+        )
+        for p in payments:
+            results.append(
+                {
+                    "id": f"payment-{p.id}",
+                    "kind": "payment",
+                    "member": p.member_id,
+                    "full_name": p.member.full_name,
+                    "amount": p.amount,
+                    "method": p.method,
+                }
+            )
+
+        newcomers = Member.objects.filter(
+            gym=gym,
+            created_at__gte=day_start,
+            created_at__lt=day_start + timedelta(days=1),
+        ).order_by("-id")[:10]
+        for m in newcomers:
+            results.append(
+                {
+                    "id": f"new-{m.id}",
+                    "kind": "new_member",
+                    "member": m.id,
+                    "full_name": m.full_name,
+                }
+            )
+
+        results = reward_alerts(gym, day_start) + results
+        return Response({"as_of": today.isoformat(), "count": len(results), "results": results})
+
+
+class SearchView(APIView):
+    """Quick search for the top bar: members by name or phone, plans by name."""
+
+    permission_classes = [HasGymAccess]
+    read_roles = (Role.OWNER, Role.RECEPTIONIST)
+
+    def get(self, request):
+        q = request.query_params.get("q", "").strip()[:50]
+        if len(q) < 2:
+            return Response({"q": q, "members": [], "plans": []})
+
+        members = (
+            Member.objects.filter(gym=request.gym)
+            .filter(Q(full_name__icontains=q) | Q(phone__icontains=q))
+            .order_by("-is_active", "full_name")[:6]
+        )
+        plans = MembershipPlan.objects.filter(
+            gym=request.gym, name__icontains=q
+        ).order_by("name")[:5]
+
+        return Response(
+            {
+                "q": q,
+                "members": [
+                    {
+                        "id": m.id,
+                        "full_name": m.full_name,
+                        "phone": m.phone,
+                        "is_active": m.is_active,
+                    }
+                    for m in members
+                ],
+                "plans": [
+                    {
+                        "id": p.id,
+                        "name": p.name,
+                        "duration_days": p.duration_days,
+                        "price": p.price,
+                    }
+                    for p in plans
+                ],
+            }
+        )
+
+==================== FILE: backend\reports\__init__.py ====================
+
+==================== FILE: backend\workouts\admin.py ====================
+from django.contrib import admin
+
+# Register your models here.
+
+
+==================== FILE: backend\workouts\apps.py ====================
+from django.apps import AppConfig
+
+
+class WorkoutsConfig(AppConfig):
+    name = "workouts"
+
+
+==================== FILE: backend\workouts\models.py ====================
+from django.conf import settings
+from django.db import models
+from django.db.models import Q
+
+from gyms.tenancy import TenantOwnedModel
+
+
+class WorkoutPlan(TenantOwnedModel):
+    """A reusable template, e.g. 'Beginner Fat Loss'. Gym-wide."""
+
+    name = models.CharField(max_length=120)
+    goal = models.CharField(max_length=120, blank=True)
+    difficulty = models.CharField(max_length=20, blank=True)  # Beginner / Intermediate / Advanced
+    notes = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)  # archive instead of delete
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class WorkoutPlanItem(models.Model):
+    """One exercise line inside a template."""
+
+    plan = models.ForeignKey(
+        WorkoutPlan, on_delete=models.CASCADE, related_name="items"
+    )
+    day = models.PositiveSmallIntegerField(default=1)  # Day 1, Day 2, ...
+    day_title = models.CharField(max_length=60, blank=True)  # "Chest & Triceps"
+    order = models.PositiveSmallIntegerField(default=0)
+    exercise = models.CharField(max_length=120)
+    muscle = models.CharField(max_length=30, blank=True)
+    sets = models.PositiveSmallIntegerField(default=3)
+    reps = models.CharField(max_length=20, default="10")  # "10" or "8-12"
+    rest_seconds = models.PositiveSmallIntegerField(default=60)
+    # Exercises of one day that share this number are a superset.
+    superset = models.PositiveSmallIntegerField(null=True, blank=True)
+    notes = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ["day", "order", "id"]
+
+
+class MemberWorkoutPlan(TenantOwnedModel):
+    """A plan given to one member. Contents are COPIED at assignment time."""
+
+    member = models.ForeignKey(
+        "members.Member", on_delete=models.PROTECT, related_name="workout_plans"
+    )
+    source_plan = models.ForeignKey(
+        WorkoutPlan, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    name = models.CharField(max_length=120)
+    goal = models.CharField(max_length=120, blank=True)
+    notes = models.TextField(blank=True)
+    items = models.JSONField(default=list)  # snapshot of the exercises
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    start_date = models.DateField()
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["-assigned_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["member"],
+                condition=Q(is_active=True),
+                name="one_active_workout_plan_per_member",
+            ),
+        ]
+        indexes = [models.Index(fields=["gym", "member", "is_active"])]
+
+==================== FILE: backend\workouts\serializers.py ====================
+from rest_framework import serializers
+
+from gyms.fields import GymScopedPrimaryKeyField
+from gyms.models import GymMembership
+from gyms.timeutils import gym_today
+from members.models import Member
+from trainers.models import TrainerAssignment
+
+from .models import MemberWorkoutPlan, WorkoutPlan, WorkoutPlanItem
+
+
+class WorkoutPlanItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WorkoutPlanItem
+        fields = [
+            "day", "day_title", "order", "exercise", "muscle", "sets", "reps",
+            "rest_seconds", "superset", "notes",
+        ]
+        extra_kwargs = {
+            "day": {"min_value": 1},
+            "sets": {"min_value": 1},
+            "rest_seconds": {"max_value": 3600},
+        }
+
+
+class WorkoutPlanSerializer(serializers.ModelSerializer):
+    items = WorkoutPlanItemSerializer(many=True, required=False)
+    assigned_count = serializers.SerializerMethodField()
+    assigned_names = serializers.SerializerMethodField()
+
+    class Meta:
+        model = WorkoutPlan
+        fields = [
+            "id", "name", "goal", "difficulty", "notes", "is_active", "items",
+            "assigned_count", "assigned_names", "created_at",
+        ]
+        read_only_fields = ["created_at"]
+
+    def _stats(self, plan):
+        return self.context.get("assign_stats", {}).get(plan.id, {"count": 0, "names": []})
+
+    def get_assigned_count(self, plan):
+        return self._stats(plan)["count"]
+
+    def get_assigned_names(self, plan):
+        return self._stats(plan)["names"]
+
+    def validate_items(self, items):
+        if len(items) > 100:
+            raise serializers.ValidationError("A plan can have at most 100 exercises.")
+        return items
+
+    def _save_items(self, plan, items):
+        WorkoutPlanItem.objects.bulk_create(
+            [WorkoutPlanItem(plan=plan, **item) for item in items]
+        )
+
+    def create(self, validated_data):
+        items = validated_data.pop("items", [])
+        plan = WorkoutPlan.objects.create(**validated_data)
+        self._save_items(plan, items)
+        return plan
+
+    def update(self, plan, validated_data):
+        items = validated_data.pop("items", None)
+        for field, value in validated_data.items():
+            setattr(plan, field, value)
+        plan.save()
+        if items is not None:
+            plan.items.all().delete()
+            self._save_items(plan, items)
+        return plan
+
+
+class MemberWorkoutPlanSerializer(serializers.ModelSerializer):
+    member = GymScopedPrimaryKeyField(queryset=Member.objects.filter(is_active=True))
+    # Input only: which template to copy from.
+    plan = GymScopedPrimaryKeyField(
+        queryset=WorkoutPlan.objects.filter(is_active=True), write_only=True
+    )
+    member_name = serializers.CharField(source="member.full_name", read_only=True)
+
+    class Meta:
+        model = MemberWorkoutPlan
+        fields = [
+            "id", "member", "member_name", "plan", "source_plan", "name", "goal",
+            "notes", "items", "start_date", "assigned_at", "ended_at", "is_active",
+        ]
+        read_only_fields = [
+            "source_plan", "name", "goal", "notes", "items",
+            "assigned_at", "ended_at", "is_active",
+        ]
+        extra_kwargs = {"start_date": {"required": False}}
+        validators = []  # the view ends the old plan; the database rule still protects us
+
+    def validate_member(self, member):
+        membership = self.context["request"].membership
+        if membership.role == GymMembership.Role.TRAINER:
+            mine = TrainerAssignment.objects.filter(
+                member=member, trainer=membership, is_active=True
+            ).exists()
+            if not mine:
+                raise serializers.ValidationError("This is not one of your assigned members.")
+        return member
+
+    def create(self, validated_data):
+        plan = validated_data.pop("plan")
+        validated_data.setdefault("start_date", gym_today(self.context["request"].gym))
+        snapshot = [
+            {
+                "day": i.day, "day_title": i.day_title, "order": i.order,
+                "exercise": i.exercise, "muscle": i.muscle, "sets": i.sets,
+                "reps": i.reps, "rest_seconds": i.rest_seconds,
+                "superset": i.superset, "notes": i.notes,
+            }
+            for i in plan.items.all()
+        ]
+        return MemberWorkoutPlan.objects.create(
+            source_plan=plan, name=plan.name, goal=plan.goal,
+            notes=plan.notes, items=snapshot, **validated_data,
+        )
+
+==================== FILE: backend\workouts\urls.py ====================
+from rest_framework.routers import SimpleRouter
+
+from .views import MemberWorkoutPlanViewSet, WorkoutPlanViewSet
+
+router = SimpleRouter()
+router.register("workout-plans", WorkoutPlanViewSet, basename="workout-plan")
+router.register(
+    "member-workout-plans", MemberWorkoutPlanViewSet, basename="member-workout-plan"
+)
+
+urlpatterns = router.urls
+
+==================== FILE: backend\workouts\views.py ====================
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
+
+from gyms.models import GymMembership
+from gyms.tenancy import TenantModelViewSet
+
+from .models import MemberWorkoutPlan, WorkoutPlan
+from .serializers import MemberWorkoutPlanSerializer, WorkoutPlanSerializer
+
+Role = GymMembership.Role
+
+
+class WorkoutPlanViewSet(TenantModelViewSet):
+    """Gym-wide templates. Archive (is_active=false) instead of deleting."""
+
+    queryset = WorkoutPlan.objects.prefetch_related("items")
+    serializer_class = WorkoutPlanSerializer
+    read_roles = (Role.OWNER, Role.RECEPTIONIST, Role.TRAINER)
+    write_roles = None
+    write_perm = "build_workouts"
+    http_method_names = ["get", "post", "patch", "head", "options"]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        flag = self.request.query_params.get("is_active")
+        if flag in ("true", "false"):
+            queryset = queryset.filter(is_active=(flag == "true"))
+        return queryset
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        if self.action in ("list", "retrieve") and getattr(self.request, "gym", None):
+            hide_names = self.request.membership.role == Role.TRAINER
+            rows = (
+                MemberWorkoutPlan.objects.filter(
+                    gym=self.request.gym, is_active=True, source_plan__isnull=False
+                )
+                .order_by("-assigned_at")
+                .values_list("source_plan_id", "member__full_name")
+            )
+            stats = {}
+            for plan_id, name in rows:
+                s = stats.setdefault(plan_id, {"count": 0, "names": []})
+                s["count"] += 1
+                if not hide_names and len(s["names"]) < 4:
+                    s["names"].append(name)
+            context["assign_stats"] = stats
+        return context
+
+    def perform_create(self, serializer):
+        with transaction.atomic():
+            serializer.save(gym=self.request.gym, created_by=self.request.user)
+
+    def perform_update(self, serializer):
+        with transaction.atomic():
+            serializer.save()
+
+
+class MemberWorkoutPlanViewSet(TenantModelViewSet):
+    queryset = MemberWorkoutPlan.objects.select_related("member")
+    serializer_class = MemberWorkoutPlanSerializer
+    read_roles = (Role.OWNER, Role.RECEPTIONIST, Role.TRAINER)
+    write_roles = None
+    write_perm = "build_workouts"
+    http_method_names = ["get", "post", "head", "options"]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        params = self.request.query_params
+        membership = self.request.membership
+
+        # A trainer only sees plans of his currently assigned members.
+        if membership.role == Role.TRAINER:
+            queryset = queryset.filter(
+                member__trainer_assignments__trainer=membership,
+                member__trainer_assignments__is_active=True,
+            )
+        if params.get("member"):
+            queryset = queryset.filter(member_id=params["member"])
+        if params.get("is_active") in ("true", "false"):
+            queryset = queryset.filter(is_active=params["is_active"] == "true")
+        return queryset
+
+    def perform_create(self, serializer):
+        try:
+            with transaction.atomic():
+                # One active plan per member: end the old one, keep history.
+                MemberWorkoutPlan.objects.filter(
+                    gym=self.request.gym,
+                    member=serializer.validated_data["member"],
+                    is_active=True,
+                ).update(is_active=False, ended_at=timezone.now())
+                serializer.save(gym=self.request.gym, assigned_by=self.request.user)
+        except IntegrityError:
+            raise ValidationError("Could not assign the plan. Please try again.")
+
+    @action(detail=True, methods=["post"])
+    def end(self, request, pk=None):
+        plan = self.get_object()
+        if not plan.is_active:
+            raise ValidationError("This plan is already ended.")
+        plan.is_active = False
+        plan.ended_at = timezone.now()
+        plan.save(update_fields=["is_active", "ended_at"])
+        return Response(self.get_serializer(plan).data)
+
+
+==================== FILE: backend\workouts\__init__.py ====================
+
+==================== FILE: backend\notifications\admin.py ====================
+from django.contrib import admin
+
+# Register your models here.
+
+
+==================== FILE: backend\notifications\apps.py ====================
+from django.apps import AppConfig
+
+
+class NotificationsConfig(AppConfig):
+    name = "notifications"
+
+
+==================== FILE: backend\notifications\models.py ====================
+from django.conf import settings
+from django.db import models
+
+from gyms.tenancy import TenantOwnedModel
+
+
+class Notification(TenantOwnedModel):
+    """A message for the gym owner, e.g. 'receptionist changed a plan'."""
+
+    kind = models.CharField(max_length=30)
+    message = models.CharField(max_length=300)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["gym", "is_read"])]
+
+    def __str__(self):
+        return self.message
+
+==================== FILE: backend\notifications\serializers.py ====================
+from rest_framework import serializers
+
+from .models import Notification
+
+
+class NotificationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Notification
+        fields = ["id", "kind", "message", "is_read", "created_at"]
+        read_only_fields = fields
+
+==================== FILE: backend\notifications\services.py ====================
+from .models import Notification
+
+
+def notify_owner(gym, actor, kind, message):
+    Notification.objects.create(gym=gym, actor=actor, kind=kind, message=message[:300])
+
+==================== FILE: backend\notifications\urls.py ====================
+from rest_framework.routers import SimpleRouter
+
+from .views import NotificationViewSet
+
+router = SimpleRouter()
+router.register("notifications", NotificationViewSet, basename="notification")
+
+urlpatterns = router.urls
+
+==================== FILE: backend\notifications\views.py ====================
+from rest_framework.decorators import action
+from rest_framework.exceptions import MethodNotAllowed
+from rest_framework.response import Response
+
+from gyms.models import GymMembership
+from gyms.tenancy import TenantModelViewSet
+
+from .models import Notification
+from .serializers import NotificationSerializer
+
+Role = GymMembership.Role
+
+
+class NotificationViewSet(TenantModelViewSet):
+    """The owner's inbox. Created by the server only, never by the client."""
+
+    queryset = Notification.objects.all()
+    serializer_class = NotificationSerializer
+    read_roles = (Role.OWNER,)
+    write_roles = (Role.OWNER,)
+    http_method_names = ["get", "post", "head", "options"]
+
+    def create(self, request, *args, **kwargs):
+        raise MethodNotAllowed("POST")
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.get_queryset()
+        unread = queryset.filter(is_read=False).count()
+        data = self.get_serializer(queryset[:50], many=True).data
+        return Response({"unread": unread, "results": data})
+
+    @action(detail=True, methods=["post"])
+    def read(self, request, pk=None):
+        notification = self.get_object()
+        if not notification.is_read:
+            notification.is_read = True
+            notification.save(update_fields=["is_read"])
+        return Response(self.get_serializer(notification).data)
+
+    @action(detail=False, methods=["post"], url_path="read-all")
+    def read_all(self, request):
+        updated = self.get_queryset().filter(is_read=False).update(is_read=True)
+        return Response({"updated": updated})
+
+==================== FILE: backend\notifications\__init__.py ====================

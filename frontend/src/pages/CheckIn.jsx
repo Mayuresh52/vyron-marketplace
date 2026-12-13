@@ -30,7 +30,7 @@ import {
 } from "lucide-react";
 import { api, errorText } from "../api";
 import { useAuth } from "../AuthContext";
-import { formatDateTime, formatMoney } from "../format";
+import { formatDate, formatDateTime, formatMoney } from "../format";
 import { whatsappLink } from "../whatsapp";
 import CameraScanner from "../components/CameraScanner";
 import useScannerFocus from "../components/useScannerFocus";
@@ -158,7 +158,7 @@ function computePeakWindow(records) {
     const twelve = h % 12 === 0 ? 12 : h % 12;
     return `${twelve}${suffix}`;
   };
-  return `${fmt(bestHour)}–${fmt((bestHour + 1) % 24)} (${maxCount})`;
+  return `${fmt(bestHour)}\u2013${fmt((bestHour + 1) % 24)} (${maxCount})`;
 }
 
 function getMemberStatus(member, recentList) {
@@ -202,6 +202,16 @@ function getMemberStatus(member, recentList) {
       reason: "No active membership plan found on file.",
     };
   }
+  if (sub.status === "upcoming") {
+    return {
+      code: "plan_upcoming",
+      label: `Starts ${formatDate(sub.start_date)}`,
+      tone: "warn",
+      canCheckIn: false,
+      needsOverride: false,
+      reason: `${sub.plan_name} starts on ${formatDate(sub.start_date)}.`,
+    };
+  }
   if (sub.days_left < 0) {
     return {
       code: "plan_expired",
@@ -215,7 +225,7 @@ function getMemberStatus(member, recentList) {
   if (due > 0) {
     return {
       code: "pending_dues",
-      label: `Dues Pending · ${formatMoney(due)}`,
+      label: `Dues Pending \u00b7 ${formatMoney(due)}`,
       tone: "warn",
       canCheckIn: true,
       needsOverride: false,
@@ -238,7 +248,7 @@ function getMemberStatus(member, recentList) {
     tone: "ok",
     canCheckIn: true,
     needsOverride: false,
-    reason: `${sub.plan_name} · ${days(sub.days_left)} remaining`,
+    reason: `${sub.plan_name} \u00b7 ${days(sub.days_left)} remaining`,
   };
 }
 
@@ -334,7 +344,7 @@ function LoyaltyPanel({ outcome, gymName, kiosk }) {
             <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${percent}%` }} />
           </div>
           <p className="text-xs text-slate-300">
-            {cp_balance} / {next_tier.cp_required} CP ·{" "}
+            {cp_balance} / {next_tier.cp_required} CP {"\u00b7"}{" "}
             {next_tier.visits_needed
               ? `${next_tier.visits_needed} more visit${next_tier.visits_needed === 1 ? "" : "s"}`
               : `${next_tier.cp_needed} CP left`}{" "}
@@ -458,7 +468,6 @@ export default function CheckIn() {
     }
   };
 
-  // Global keyboard shortcuts: '/' focuses search, 'Escape' clears active state
   useEffect(() => {
     function onKeyDown(e) {
       if (e.key === "Escape") {
@@ -488,13 +497,11 @@ export default function CheckIn() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [selectedMember, outcome, cameraOpen]);
 
-  // Debounced search query
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search.trim()), 260);
     return () => clearTimeout(timer);
   }, [search]);
 
-  // Fetch search suggestions
   useEffect(() => {
     if (query.length < 2 || PASS.test(query) || cardMode) {
       setMatches([]);
@@ -523,7 +530,6 @@ export default function CheckIn() {
     };
   }, [query, cardMode]);
 
-  // Load recent check-ins & today's attendance telemetry
   useEffect(() => {
     let cancelled = false;
     api("/attendance/")
@@ -546,7 +552,6 @@ export default function CheckIn() {
     };
   }, [reload]);
 
-  // Auto-reset after check-in outcome (both desk and kiosk)
   useEffect(() => {
     if (!outcome) return;
     const delayMs = kiosk ? 6000 : autoResetSec > 0 ? autoResetSec * 1000 : 0;
@@ -596,7 +601,6 @@ export default function CheckIn() {
   async function checkIn(member, override = false, token = null, methodLabel = null) {
     if (busyId) return;
 
-    // Duplicate scan protection within 1.8s window
     if (token) {
       const now = Date.now();
       if (lastScanRef.current.token === token && now - lastScanRef.current.ts < 1800) {
@@ -648,7 +652,7 @@ export default function CheckIn() {
           checkedAt,
           validity: "No active plan",
           title: "Access Granted (Override)",
-          detail: "No active plan · Entry recorded",
+          detail: "No active plan \u00b7 Entry recorded",
         });
       } else {
         const soon = plan.days_left <= 7;
@@ -670,8 +674,8 @@ export default function CheckIn() {
           checkedAt,
           planName: plan.plan_name,
           validity: left,
-          title: kind === "ok" ? "Checked In" : "Checked In · Notice",
-          detail: parts.join(" · "),
+          title: kind === "ok" ? "Checked In" : "Checked In \u00b7 Notice",
+          detail: parts.join(" \u00b7 "),
         });
       }
 
@@ -713,6 +717,29 @@ export default function CheckIn() {
             : "Member has already checked in today.",
         });
         playFeedbackTone(false, soundOn);
+      } else if (code === "plan_upcoming") {
+        setOutcome({
+          kind: "warn",
+          member,
+          method: detectedMethod,
+          title: "Plan Not Started Yet",
+          detail: err.data?.detail || "This membership starts on a future date.",
+        });
+        playFeedbackTone(false, soundOn);
+      } else if (code === "dues_blocked") {
+        setOutcome({
+          kind: "blocked",
+          member,
+          method: detectedMethod,
+          title: "Dues Pending",
+          hard: false,
+          duesBlocked: true,
+          detail: kiosk
+            ? "Pending balance on file \u00b7 Please see the front desk"
+            : err.data?.detail || "Pending dues must be cleared before check-in.",
+        });
+        setDenied(bumpDenied());
+        playFeedbackTone(false, soundOn);
       } else if (code === "no_active_subscription" || code === "plan_expired") {
         const sub = member?.current_subscription;
         const why =
@@ -725,7 +752,7 @@ export default function CheckIn() {
           method: detectedMethod,
           title: "Check-in Blocked",
           hard: code === "plan_expired",
-          detail: kiosk ? `${why} · Please see the front desk` : why,
+          detail: kiosk ? `${why} \u00b7 Please see the front desk` : why,
         });
         setDenied(bumpDenied());
         playFeedbackTone(false, soundOn);
@@ -746,7 +773,6 @@ export default function CheckIn() {
   }
 
   async function onInputKeyDown(e) {
-    // Arrow navigation inside live dropdown
     if (matches.length > 0) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -812,7 +838,7 @@ export default function CheckIn() {
   function admitAnyway(targetMember) {
     const m = targetMember || outcome?.member;
     if (!m) return;
-    if (window.confirm(`Admit ${m.full_name} without an active subscription? This override will be logged.`)) {
+    if (window.confirm(`Admit ${m.full_name} with override? This override will be logged.`)) {
       checkIn(m, true, null, "Manual Override");
     }
   }
@@ -866,13 +892,12 @@ export default function CheckIn() {
 
   const content = (
     <div className={kiosk ? "mx-auto flex min-h-[calc(100vh-3rem)] max-w-2xl flex-col justify-center space-y-6" : "space-y-5"}>
-      {/* 1. COMPACT PAGE HEADER */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-4">
         <div className="flex items-center gap-3">
           <div>
             <div className="flex items-center gap-2.5">
               <h1 className="text-xl font-bold tracking-tight text-slate-100 sm:text-2xl">
-                {kiosk ? `${gymName} · Self Check-In` : "Check-in Desk"}
+                {kiosk ? `${gymName} \u00b7 Self Check-In` : "Check-in Desk"}
               </h1>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-400">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
@@ -937,20 +962,19 @@ export default function CheckIn() {
         </div>
       </header>
 
-      {/* 2. COMPACT 4-METRIC ATTENDANCE TELEMETRY */}
       {!kiosk && (
         <section aria-label="Today's attendance summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <TelemetryChip
             icon={Users}
             label="Checked In Today"
-            value={todayCount ?? "–"}
+            value={todayCount ?? "\u2013"}
             accent="text-white"
             iconBg="bg-emerald-500/15 text-emerald-400"
           />
           <TelemetryChip
             icon={Activity}
             label="Currently Inside"
-            value={onFloor ?? "–"}
+            value={onFloor ?? "\u2013"}
             sub={`~${FLOOR_MINUTES}m window`}
             accent="text-emerald-400"
             iconBg="bg-teal-500/15 text-teal-400"
@@ -965,7 +989,7 @@ export default function CheckIn() {
           <TelemetryChip
             icon={Flame}
             label="Peak Window"
-            value={peakWindow || "–"}
+            value={peakWindow || "\u2013"}
             sub={!peakWindow ? "Awaiting traffic" : undefined}
             accent="text-amber-300"
             iconBg="bg-amber-500/15 text-amber-400"
@@ -973,7 +997,6 @@ export default function CheckIn() {
         </section>
       )}
 
-      {/* MOBILE / TABLET SECTION SWITCHER */}
       {!kiosk && (
         <div className="flex rounded-xl border border-white/[0.07] bg-slate-900/70 p-1 xl:hidden">
           <button
@@ -1001,7 +1024,6 @@ export default function CheckIn() {
         </div>
       )}
 
-      {/* 3. MAIN 2-COLUMN WORKSPACE */}
       <div
         className={
           kiosk
@@ -1009,7 +1031,6 @@ export default function CheckIn() {
             : "grid items-start gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]"
         }
       >
-        {/* LEFT COLUMN: PRIMARY CHECK-IN WORKSPACE */}
         <div
           className={`min-w-0 space-y-4 ${
             !kiosk && mobileTab !== "desk" ? "hidden xl:block" : ""
@@ -1031,9 +1052,7 @@ export default function CheckIn() {
             </div>
           )}
 
-          {/* Unified Workspace Card */}
           <div className="rounded-2xl border border-white/[0.08] bg-slate-900/80 p-4 shadow-xl shadow-black/20 sm:p-5">
-            {/* Active Input Method Switcher + Hardware Status */}
             {!kiosk && (
               <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
                 <div className="inline-flex rounded-xl border border-white/[0.07] bg-slate-950/70 p-1">
@@ -1111,7 +1130,6 @@ export default function CheckIn() {
               </div>
             )}
 
-            {/* Preserved CardModeToggle when RFID mode is active */}
             {!kiosk && cardMode && (
               <div className="mb-3">
                 <CardModeToggle
@@ -1122,7 +1140,6 @@ export default function CheckIn() {
               </div>
             )}
 
-            {/* Scanner Troubleshooting Popover */}
             {!kiosk && showScannerHelp && (
               <div className="mb-3.5 rounded-xl border border-white/10 bg-slate-950/90 p-3.5 text-xs text-slate-300">
                 <div className="flex items-center justify-between">
@@ -1136,14 +1153,13 @@ export default function CheckIn() {
                   </button>
                 </div>
                 <ul className="mt-2 list-disc space-y-1 pl-4 text-slate-400">
-                  <li>USB barcode/QR scanners and RFID readers work as keyboard emulators—keep this input focused.</li>
+                  <li>USB barcode/QR scanners and RFID readers work as keyboard emulators{"\u2014"}keep this input focused.</li>
                   <li>Configure your scanner suffix to send <kbd className="rounded bg-white/10 px-1 text-slate-200">Enter</kbd> after each scan.</li>
                   <li>If a scan types into another window, click anywhere on this box or press <kbd className="rounded bg-white/10 px-1 text-slate-200">/</kbd>.</li>
                 </ul>
               </div>
             )}
 
-            {/* Primary Search & Scan Input */}
             <div className="relative">
               <Search
                 size={19}
@@ -1166,7 +1182,7 @@ export default function CheckIn() {
                     ? "Tap RFID card on reader now..."
                     : kiosk
                       ? "Scan QR pass or enter your name / phone..."
-                      : "Search name, phone, member ID — or scan QR pass..."
+                      : "Search name, phone, member ID \u2014 or scan QR pass..."
                 }
                 aria-label="Member search or pass scanner input"
                 className={`w-full rounded-xl border bg-slate-950/90 py-3.5 pl-11 text-base text-slate-100 placeholder-slate-500 transition focus:outline-none focus:ring-2 ${
@@ -1215,7 +1231,6 @@ export default function CheckIn() {
               )}
             </div>
 
-            {/* Camera Scanner Drawer */}
             {!kiosk && cameraOpen && (
               <div className="mt-3.5 overflow-hidden rounded-xl border border-white/10 bg-slate-950 p-3">
                 <CameraScanner
@@ -1225,7 +1240,6 @@ export default function CheckIn() {
               </div>
             )}
 
-            {/* Instant Search Suggestions Dropdown */}
             {!cardMode && query.length >= 2 && !PASS.test(query) && (
               <div className="mt-3">
                 {searching ? (
@@ -1234,7 +1248,7 @@ export default function CheckIn() {
                   </div>
                 ) : matches.length === 0 ? (
                   <div className="rounded-xl border border-white/[0.06] bg-slate-950/60 px-4 py-4 text-center text-xs text-slate-400">
-                    No members match <span className="font-semibold text-slate-200">"{query}"</span>.
+                    No members match <span className="font-semibold text-slate-200">&ldquo;{query}&rdquo;</span>.
                   </div>
                 ) : (
                   <ul
@@ -1282,7 +1296,7 @@ export default function CheckIn() {
                                 </span>
                               </div>
                               <p className="truncate text-xs text-slate-400">
-                                {member.phone || "No phone"} ·{" "}
+                                {member.phone || "No phone"} {"\u00b7"}{" "}
                                 {member.current_subscription?.plan_name || "No plan"}
                               </p>
                             </div>
@@ -1324,7 +1338,6 @@ export default function CheckIn() {
               </div>
             )}
 
-            {/* 4. SELECTED MEMBER VERIFICATION & PREVIEW CARD */}
             {selectedMember && previewStatus && !kiosk && (
               <div className="mt-4 rounded-xl border border-white/10 bg-slate-950/90 p-4">
                 <div className="flex items-start justify-between gap-3">
@@ -1368,7 +1381,6 @@ export default function CheckIn() {
                   </button>
                 </div>
 
-                {/* Membership Metadata Grid */}
                 <div className="mt-3.5 grid grid-cols-2 gap-2.5 rounded-xl border border-white/[0.06] bg-slate-900/70 p-3 text-xs sm:grid-cols-4">
                   <div>
                     <span className="text-[11px] text-slate-400">Plan</span>
@@ -1380,10 +1392,12 @@ export default function CheckIn() {
                     <span className="text-[11px] text-slate-400">Validity / Expiry</span>
                     <p className="mt-0.5 font-semibold text-slate-100">
                       {selectedMember.current_subscription
-                        ? selectedMember.current_subscription.days_left >= 0
-                          ? `${days(selectedMember.current_subscription.days_left)} left`
-                          : `Expired (${days(-selectedMember.current_subscription.days_left)} ago)`
-                        : "–"}
+                        ? selectedMember.current_subscription.status === "upcoming"
+                          ? `Starts ${formatDate(selectedMember.current_subscription.start_date)}`
+                          : selectedMember.current_subscription.days_left >= 0
+                            ? `${days(selectedMember.current_subscription.days_left)} left`
+                            : `Expired (${days(-selectedMember.current_subscription.days_left)} ago)`
+                        : "\u2013"}
                     </p>
                   </div>
                   <div>
@@ -1408,7 +1422,6 @@ export default function CheckIn() {
                   </div>
                 </div>
 
-                {/* Validation Alert Banner */}
                 <div
                   className={`mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs ${
                     previewStatus.tone === "ok"
@@ -1467,7 +1480,6 @@ export default function CheckIn() {
               </div>
             )}
 
-            {/* 5. CHECK-IN OUTCOME / SUCCESS EXPERIENCE */}
             {outcome && card && (
               <div
                 role="status"
@@ -1529,10 +1541,14 @@ export default function CheckIn() {
                   {outcome.kind === "blocked" && outcome.member && !kiosk && (
                     <div className="flex flex-wrap gap-2">
                       <Link
-                        to={`/members/${outcome.member.id}?renew=1`}
+                        to={
+                          outcome.duesBlocked
+                            ? `/members/${outcome.member.id}?pay=1`
+                            : `/members/${outcome.member.id}?renew=1`
+                        }
                         className="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
                       >
-                        Renew Now
+                        {outcome.duesBlocked ? "Collect Dues" : "Renew Now"}
                       </Link>
                       {!outcome.hard && (
                         <button
@@ -1549,31 +1565,29 @@ export default function CheckIn() {
 
                 <LoyaltyPanel outcome={outcome} gymName={gymName} kiosk={kiosk} />
 
-                {/* Subtle auto-reset hint bar */}
                 {(kiosk || autoResetSec > 0) && (
                   <div className="mt-3.5 flex items-center justify-between text-[11px] opacity-70">
-                    <span>Ready for next scan immediately · Auto-clears in {kiosk ? 6 : autoResetSec}s</span>
+                    <span>Ready for next scan immediately {"\u00b7"} Auto-clears in {kiosk ? 6 : autoResetSec}s</span>
                     <span>Press Esc to clear</span>
                   </div>
                 )}
               </div>
             )}
 
-            {/* 6. COMPACT READY STATE FOOTER (Replaces huge empty box) */}
             {isIdle && (
               <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.05] bg-slate-950/50 px-3.5 py-2.5 text-xs text-slate-400">
                 <div className="flex items-center gap-2">
                   <Sparkles size={14} className="shrink-0 text-emerald-400" />
                   <span>
                     {cardMode
-                      ? "RFID listener armed — tap any registered card to log attendance."
+                      ? "RFID listener armed \u2014 tap any registered card to log attendance."
                       : "Scan a member QR pass or type at least 2 characters to search."}
                   </span>
                 </div>
                 {!kiosk && (
                   <div className="flex items-center gap-3 text-[11px] text-slate-500">
                     <span>
-                      <kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-300">↑↓</kbd> Navigate
+                      <kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-300">{"\u2191\u2193"}</kbd> Navigate
                     </span>
                     <span>
                       <kbd className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-300">Enter</kbd> Select
@@ -1585,14 +1599,12 @@ export default function CheckIn() {
           </div>
         </div>
 
-        {/* RIGHT COLUMN: LIVE ACTIVITY & ATTENDANCE HISTORY */}
         {!kiosk && (
           <aside
             className={`min-w-0 space-y-5 rounded-2xl border border-white/[0.08] bg-slate-900/75 p-4 sm:p-5 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto ${
               mobileTab !== "activity" ? "hidden xl:block" : ""
             }`}
           >
-            {/* Recent Check-ins Feed */}
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -1624,7 +1636,6 @@ export default function CheckIn() {
                 </div>
               </div>
 
-              {/* Compact filter input for recent check-ins */}
               {recent && recent.length > 3 && (
                 <div className="relative">
                   <Search
@@ -1664,7 +1675,7 @@ export default function CheckIn() {
                         ? { text: "Expired", cls: "bg-rose-500/15 text-rose-300" }
                         : sub.days_left <= 7
                           ? {
-                              text: `${sub.plan_name} · ${days(sub.days_left)} left`,
+                              text: `${sub.plan_name} \u00b7 ${days(sub.days_left)} left`,
                               cls: "bg-amber-500/15 text-amber-300",
                             }
                           : { text: sub.plan_name, cls: "bg-emerald-500/15 text-emerald-300" };
@@ -1695,7 +1706,7 @@ export default function CheckIn() {
                             </div>
                             <p className="text-[11px] text-slate-400">
                               {formatDateTime(item.checked_in_at)}
-                              {item.method ? ` · ${item.method}` : ""}
+                              {item.method ? ` \u00b7 ${item.method}` : ""}
                             </p>
                           </div>
                         </div>
@@ -1754,7 +1765,6 @@ export default function CheckIn() {
               )}
             </section>
 
-            {/* Attendance History Section */}
             <section className="border-t border-white/[0.07] pt-4">
               <div className="mb-2 flex items-center gap-2">
                 <History size={14} className="text-slate-400" />

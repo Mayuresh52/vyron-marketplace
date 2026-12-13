@@ -1,12 +1,10 @@
 import { useState } from "react";
 
-// Meta's published India rates (rupees per delivered message, before GST).
-// These can change; the owner is told so on the card.
 const UTILITY_RATE = 0.115;
 const MARKETING_RATE = 0.8631;
 const GST = 0.18;
 
-const rupees = (n) => `₹${n.toFixed(2)}`;
+const rupees = (n) => `\u20b9${n.toFixed(2)}`;
 
 function Switch({ on, onClick, label }) {
   return (
@@ -60,8 +58,8 @@ export default function AutoWhatsappCard({ form, setForm }) {
         <>
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-sm text-slate-200">Send the "Plan expired" message</p>
-              <p className="text-xs text-slate-500">Sent once, after a member's plan ends.</p>
+              <p className="text-sm text-slate-200">Send the &ldquo;Plan expired&rdquo; message</p>
+              <p className="text-xs text-slate-500">Sent once, after a member&apos;s plan ends.</p>
             </div>
             <Switch on={form.auto_wa_expired} onClick={() => flip("auto_wa_expired")} label="Plan expired message" />
           </div>
@@ -97,8 +95,8 @@ export default function AutoWhatsappCard({ form, setForm }) {
           </p>
         )}
         <p className="mt-2 text-xs text-slate-500">
-          Rates: ₹{UTILITY_RATE} (utility) and ₹{MARKETING_RATE} (marketing) per delivered
-          message, plus 18% GST. Meta decides the category, and a "Renew now" style message may be counted
+          Rates: {"\u20b9"}{UTILITY_RATE} (utility) and {"\u20b9"}{MARKETING_RATE} (marketing) per delivered
+          message, plus 18% GST. Meta decides the category, and a &ldquo;Renew now&rdquo; style message may be counted
           as marketing. Rates can change, and a WhatsApp provider may add its own fee.
         </p>
       </div>

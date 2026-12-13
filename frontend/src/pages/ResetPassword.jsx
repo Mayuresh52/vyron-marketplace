@@ -83,7 +83,7 @@ export default function ResetPassword() {
           </Link>
           {error && !done && (
             <>
-              {" · "}
+              {" \u00b7 "}
               <Link to="/forgot-password" className="text-emerald-400 hover:underline">
                 Ask for a new link
               </Link>

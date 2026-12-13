@@ -7,6 +7,7 @@ import {
   MessageCircle,
   MoreHorizontal,
   UserCheck,
+  UserX,
   Zap,
 } from "lucide-react";
 import { api, errorText } from "../api";
@@ -15,15 +16,15 @@ import { formatDate, formatMoney } from "../format";
 import { whatsappLink } from "../whatsapp";
 
 const FILTERS = [
-  { key: "all", label: "All", emoji: "👥", params: { is_active: "true" } },
-  { key: "active", label: "Active plan", emoji: "✅", params: { is_active: "true", status: "active" } },
-  { key: "upcoming", label: "Upcoming", emoji: "🗓️", params: { is_active: "true", status: "upcoming" } },
-  { key: "expiring", label: "Expiring soon", emoji: "⏳", params: { is_active: "true", status: "expiring" } },
-  { key: "expired", label: "Expired", emoji: "⛔", params: { is_active: "true", status: "expired" } },
-  { key: "dues", label: "Has dues", emoji: "💰", params: { is_active: "true", has_dues: "true" }, deskOnly: true },
-  { key: "no_plan", label: "No plan", emoji: "🚫", params: { is_active: "true", status: "no_plan" } },
-  { key: "birthday", label: "Birthday", emoji: "🎂", params: { is_active: "true", birthday: "today" }, deskOnly: true },
-  { key: "deactivated", label: "Deactivated", emoji: "😴", params: { is_active: "false" } },
+  { key: "all", label: "All", params: { is_active: "true" } },
+  { key: "active", label: "Active plan", params: { is_active: "true", status: "active" } },
+  { key: "upcoming", label: "Upcoming", params: { is_active: "true", status: "upcoming" } },
+  { key: "expiring", label: "Expiring soon", params: { is_active: "true", status: "expiring" } },
+  { key: "expired", label: "Expired", params: { is_active: "true", status: "expired" } },
+  { key: "dues", label: "Has dues", params: { is_active: "true", has_dues: "true" }, deskOnly: true },
+  { key: "no_plan", label: "No plan", params: { is_active: "true", status: "no_plan" } },
+  { key: "birthday", label: "Birthday", params: { is_active: "true", birthday: "today" }, deskOnly: true },
+  { key: "deactivated", label: "Deactivated", params: { is_active: "false" } },
 ];
 
 function initials(name) {
@@ -66,7 +67,7 @@ function Expiry({ sub }) {
 }
 
 function Dues({ member }) {
-  if (!member.current_subscription) return <span className="text-slate-500">—</span>;
+  if (!member.current_subscription) return <span className="text-slate-500">{"\u2014"}</span>;
   const due = Number(member.pending_due || 0);
   return due > 0 ? (
     <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-xs font-semibold text-red-400">
@@ -112,7 +113,7 @@ function reminderMessage(member, gymName) {
 
 function birthdayMessage(member, gymName) {
   const first = (member.full_name || "").split(" ")[0] || "there";
-  return `Happy Birthday ${first}! 🎂 Wishing you a great year ahead full of health, strength and strong workouts. Thank you for being part of ${gymName}. Have a fantastic day! 🎉`;
+  return `Happy Birthday ${first}! Wishing you a great year ahead full of health, strength and strong workouts. Thank you for being part of ${gymName}. Have a fantastic day!`;
 }
 
 function RowMenu({ member, canWrite, onToggle }) {
@@ -188,7 +189,6 @@ function SortHeader({ label, field, sort, onSort, first }) {
   );
 }
 
-// Steps through the chosen members one at a time. Each press opens one WhatsApp chat.
 function ReminderQueue({ members, gymName, birthday, onClose }) {
   const [i, setI] = useState(0);
 
@@ -310,11 +310,10 @@ export default function Members() {
   const canDesk = role !== "trainer";
   const gymName = session.gym ? session.gym.name : "our gym";
 
-  // A success message passed from the "new member" page.
   const [notice, setNotice] = useState(location.state?.notice ?? "");
   useEffect(() => {
     if (location.state?.notice) {
-      navigate(location.pathname, { replace: true, state: null }); // show it once
+      navigate(location.pathname, { replace: true, state: null });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -324,7 +323,7 @@ export default function Members() {
   const [filter, setFilter] = useState("all");
   const [sort, setSort] = useState("");
   const [counts, setCounts] = useState(null);
-  const [selected, setSelected] = useState({}); // id -> member, kept while you change pages
+  const [selected, setSelected] = useState({});
   const [queue, setQueue] = useState(null);
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
@@ -333,7 +332,6 @@ export default function Members() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [reload, setReload] = useState(0);
 
-  // Wait until the person stops typing before searching.
   useEffect(() => {
     const timer = setTimeout(() => {
       setQuery(search.trim());
@@ -343,7 +341,7 @@ export default function Members() {
   }, [search]);
 
   useEffect(() => {
-    let cancelled = false; // ignore answers that arrive after a newer search
+    let cancelled = false;
     setLoading(true);
     const params = new URLSearchParams({ page });
     if (query) params.set("search", query);
@@ -359,7 +357,7 @@ export default function Members() {
       })
       .catch((err) => {
         if (cancelled) return;
-        if (err.status === 404 && page > 1) setPage(1); // the page no longer exists
+        if (err.status === 404 && page > 1) setPage(1);
         else setError(errorText(err));
       })
       .finally(() => {
@@ -429,20 +427,58 @@ export default function Members() {
     setError("");
     setBulkBusy(true);
     try {
-      await Promise.all(
+      const outcomes = await Promise.allSettled(
         targets.map((m) => api(`/members/${m.id}/`, { method: "PATCH", body: { is_active: true } }))
       );
+      const okCount = outcomes.filter((o) => o.status === "fulfilled").length;
+      const failCount = outcomes.length - okCount;
       setSelected({});
-      setNotice(
-        targets.length === 1
-          ? `${targets[0].full_name} reactivated.`
-          : `${targets.length} members reactivated.`
-      );
-      setReload((n) => n + 1);
-    } catch (err) {
-      setError(errorText(err));
+      if (okCount > 0) {
+        setNotice(
+          okCount === 1
+            ? `${targets[0].full_name} reactivated.`
+            : `${okCount} members reactivated.`
+        );
+      }
+      if (failCount > 0) {
+        setError(`${failCount} member(s) could not be reactivated.`);
+      }
     } finally {
       setBulkBusy(false);
+      setReload((n) => n + 1);
+    }
+  }
+
+  async function bulkDeactivate() {
+    const targets = selectedList.filter((m) => m.is_active);
+    if (targets.length === 0) return;
+    const promptText =
+      targets.length === 1
+        ? `Deactivate ${targets[0].full_name}? Their history is kept.`
+        : `Deactivate ${targets.length} selected members? Their history is kept.`;
+    if (!window.confirm(promptText)) return;
+    setError("");
+    setBulkBusy(true);
+    try {
+      const outcomes = await Promise.allSettled(
+        targets.map((m) => api(`/members/${m.id}/`, { method: "PATCH", body: { is_active: false } }))
+      );
+      const okCount = outcomes.filter((o) => o.status === "fulfilled").length;
+      const failCount = outcomes.length - okCount;
+      setSelected({});
+      if (okCount > 0) {
+        setNotice(
+          okCount === 1
+            ? `${targets[0].full_name} deactivated.`
+            : `${okCount} members deactivated.`
+        );
+      }
+      if (failCount > 0) {
+        setError(`${failCount} member(s) could not be deactivated.`);
+      }
+    } finally {
+      setBulkBusy(false);
+      setReload((n) => n + 1);
     }
   }
 
@@ -451,6 +487,7 @@ export default function Members() {
   const visibleFilters = FILTERS.filter((f) => canDesk || !f.deskOnly);
   const birthdayMode = filter === "birthday";
   const selectedList = Object.values(selected);
+  const activeSelectedCount = selectedList.filter((m) => m.is_active).length;
   const inactiveSelectedCount = selectedList.filter((m) => !m.is_active).length;
   const selectedOnPage = members.filter((m) => selected[m.id]).length;
   const allOnPageSelected = members.length > 0 && selectedOnPage === members.length;
@@ -495,7 +532,7 @@ export default function Members() {
                 : "border-slate-700 text-slate-300 hover:bg-slate-800"
             }`}
           >
-            {f.emoji} {f.label}
+            {f.label}
             {counts && counts[f.key] !== undefined ? ` (${counts[f.key]})` : ""}
           </button>
         ))}
@@ -504,28 +541,35 @@ export default function Members() {
       {canDesk && selectedList.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm">
           <span className="font-medium text-emerald-400">{selectedList.length} selected</span>
+          <button
+            type="button"
+            onClick={() => setQueue(selectedList)}
+            className="rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-slate-900 hover:bg-emerald-400"
+          >
+            {birthdayMode ? "Send birthday wishes" : "WhatsApp reminders"}
+          </button>
           {can("add_members") && inactiveSelectedCount > 0 && (
             <button
               type="button"
               disabled={bulkBusy}
               onClick={bulkReactivate}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-slate-900 hover:bg-emerald-400 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-slate-900/80 px-3 py-1.5 font-semibold text-emerald-300 hover:bg-slate-800 disabled:opacity-50"
             >
               <UserCheck size={15} />
-              {bulkBusy ? "Reactivating..." : `Reactivate (${inactiveSelectedCount})`}
+              {bulkBusy ? "Working..." : `Reactivate (${inactiveSelectedCount})`}
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setQueue(selectedList)}
-            className={`rounded-lg px-3 py-1.5 font-semibold ${
-              can("add_members") && inactiveSelectedCount > 0
-                ? "border border-emerald-500/40 bg-slate-900/70 text-emerald-300 hover:bg-slate-800"
-                : "bg-emerald-500 text-slate-900 hover:bg-emerald-400"
-            }`}
-          >
-            {birthdayMode ? "🎂 Send birthday wishes" : "WhatsApp reminders"}
-          </button>
+          {can("add_members") && activeSelectedCount > 0 && (
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={bulkDeactivate}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+            >
+              <UserX size={15} />
+              {bulkBusy ? "Working..." : `Deactivate (${activeSelectedCount})`}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setSelected({})}
@@ -556,7 +600,6 @@ export default function Members() {
         </p>
       ) : (
         <>
-          {/* Desktop: table */}
           <table className="hidden w-full text-left text-sm md:table">
             <thead className="text-slate-400">
               <tr>
@@ -625,7 +668,7 @@ export default function Members() {
                   </td>
                   <td className="py-3 text-slate-300">{member.phone}</td>
                   <td className="py-3 text-slate-300">
-                    {member.current_subscription ? member.current_subscription.plan_name : "—"}
+                    {member.current_subscription ? member.current_subscription.plan_name : "\u2014"}
                     <CpPill member={member} />
                   </td>
                   <td className="py-3">
@@ -650,7 +693,6 @@ export default function Members() {
             </tbody>
           </table>
 
-          {/* Phone: cards */}
           <ul className="space-y-3 md:hidden">
             {members.map((member) => (
               <li key={member.id} className="rounded-2xl bg-slate-800/50 p-4">
@@ -692,8 +734,8 @@ export default function Members() {
 
           <div className="flex items-center justify-between text-sm text-slate-400">
             <span>
-              Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, data.count)} of{" "}
-              {data.count} · page {page} of {totalPages}
+              Showing {(page - 1) * PAGE_SIZE + 1}{"\u2013"}{Math.min(page * PAGE_SIZE, data.count)} of{" "}
+              {data.count} {"\u00b7"} page {page} of {totalPages}
             </span>
             <div className="flex gap-2">
               <button

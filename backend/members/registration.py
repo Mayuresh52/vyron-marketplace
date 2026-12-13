@@ -6,6 +6,7 @@ from rest_framework import serializers
 
 from gyms.fields import GymScopedPrimaryKeyField
 from gyms.timeutils import gym_today
+from loyalty.services import credit_plan_bonus_if_paid
 from memberships.models import MemberSubscription, MembershipPlan
 from memberships.serializers import START_DAYS_AHEAD, START_DAYS_BACK
 from payments.models import Payment
@@ -25,7 +26,7 @@ class PaymentInputSerializer(serializers.Serializer):
 
 
 class MemberRegistrationSerializer(serializers.Serializer):
-    member = MemberSerializer()  # reuses phone cleaning and the duplicate check
+    member = MemberSerializer()
     plan = GymScopedPrimaryKeyField(queryset=MembershipPlan.objects.all())
     start_date = serializers.DateField(required=False)
     payment = PaymentInputSerializer(required=False, allow_null=True)
@@ -69,14 +70,11 @@ class MemberRegistrationSerializer(serializers.Serializer):
             payment["paid_on"] = paid_on
         return attrs
 
-
     def create(self, validated_data):
         try:
             with transaction.atomic():
                 return self._create_all(validated_data)
         except IntegrityError:
-            # Two people registered the same phone at the same instant and the
-            # database constraint caught the second one.
             raise serializers.ValidationError(
                 {"member": {"phone": ["A member with this phone number already exists in your gym."]}}
             )
@@ -86,7 +84,7 @@ class MemberRegistrationSerializer(serializers.Serializer):
         gym, user = request.gym, request.user
 
         member_data = dict(validated_data["member"])
-        member_data.pop("is_active", None)  # new members always start active
+        member_data.pop("is_active", None)
         member = Member.objects.create(gym=gym, created_by=user, **member_data)
 
         plan = validated_data["plan"]
@@ -94,7 +92,7 @@ class MemberRegistrationSerializer(serializers.Serializer):
             gym=gym,
             member=member,
             plan=plan,
-            plan_name=plan.name,  # copied, so price changes never rewrite history
+            plan_name=plan.name,
             price=plan.price,
             bonus_cp=plan.bonus_cp,
             start_date=validated_data["start_date"],
@@ -112,4 +110,8 @@ class MemberRegistrationSerializer(serializers.Serializer):
                 received_by=user,
                 **payment_data,
             )
+        elif subscription.price == 0 and subscription.bonus_cp > 0:
+            credit_plan_bonus_if_paid(subscription)
+
+        member.refresh_from_db(fields=["cp_balance"])
         return {"member": member, "subscription": subscription, "payment": payment}

@@ -8,8 +8,6 @@ from .models import TrainerAssignment
 
 
 class TrainerAssignmentSerializer(serializers.ModelSerializer):
-    # Both fields only accept records from the logged-in user's gym.
-    # The trainer must also be an ACTIVE trainer.
     member = GymScopedPrimaryKeyField(queryset=Member.objects.filter(is_active=True))
     trainer = GymScopedPrimaryKeyField(
         queryset=GymMembership.objects.filter(
@@ -17,6 +15,7 @@ class TrainerAssignmentSerializer(serializers.ModelSerializer):
         )
     )
     member_name = serializers.CharField(source="member.full_name", read_only=True)
+    member_phone = serializers.CharField(source="member.phone", read_only=True)
     trainer_email = serializers.CharField(source="trainer.user.email", read_only=True)
 
     class Meta:
@@ -25,6 +24,7 @@ class TrainerAssignmentSerializer(serializers.ModelSerializer):
             "id",
             "member",
             "member_name",
+            "member_phone",
             "trainer",
             "trainer_email",
             "assigned_at",

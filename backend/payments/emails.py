@@ -28,7 +28,7 @@ def build_receipt_email(receipt):
     """Return (subject, plain_text, html) for one receipt."""
     d = receipt_details(receipt)
     gym_name = d["gym"]["name"]
-    amount = f"₹{d['amount']:,.2f}"
+    amount = f"\u20b9{d['amount']:,.2f}"
 
     lines = [
         ("Receipt", d["number"]),
@@ -43,27 +43,27 @@ def build_receipt_email(receipt):
         plan = d["plan"]
         lines.append(("Plan", plan["name"]))
         if plan["loyalty_discount"] > 0:
-            lines.append(("List price", f"₹{plan['list_price']:,.2f}"))
+            lines.append(("List price", f"\u20b9{plan['list_price']:,.2f}"))
             lines.append(
                 (
                     f"CP coupon ({plan['loyalty_cp_spent']} CP used)",
-                    f"-₹{plan['loyalty_discount']:,.2f}",
+                    f"-\u20b9{plan['loyalty_discount']:,.2f}",
                 )
             )
-            lines.append(("Price after coupon", f"₹{plan['price']:,.2f}"))
+            lines.append(("Price after coupon", f"\u20b9{plan['price']:,.2f}"))
         lines.append(
             (
                 "Valid",
                 f"{_fmt_date(plan['start_date'])} to {_fmt_date(plan['end_date'])}",
             )
         )
-        lines.append(("Balance due", f"₹{plan['balance_due']:,.2f}"))
+        lines.append(("Balance due", f"\u20b9{plan['balance_due']:,.2f}"))
 
     if d["tax"]:
         tax = d["tax"]
         rate_text = f"{tax['rate']:.2f}".rstrip("0").rstrip(".")
-        lines.append(("Taxable value", f"₹{tax['taxable_value']:,.2f}"))
-        lines.append((f"GST @ {rate_text}% (included)", f"₹{tax['gst_amount']:,.2f}"))
+        lines.append(("Taxable value", f"\u20b9{tax['taxable_value']:,.2f}"))
+        lines.append((f"GST @ {rate_text}% (included)", f"\u20b9{tax['gst_amount']:,.2f}"))
         if tax["gst_number"]:
             lines.append(("GST number", tax["gst_number"]))
 

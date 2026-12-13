@@ -34,6 +34,36 @@ function initials(name) {
   return letters || "?";
 }
 
+function toIsoLocal(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const d = String(dateObj.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function recommendedStartInfo(subscriptions) {
+  const todayIso = toIsoLocal(new Date());
+  const validSubs = (subscriptions || []).filter(
+    (sub) => sub.status !== "cancelled" && sub.end_date
+  );
+  if (validSubs.length === 0) {
+    return { date: todayIso, afterCurrent: false };
+  }
+  const latestEnd = validSubs.reduce(
+    (max, sub) => (sub.end_date > max ? sub.end_date : max),
+    ""
+  );
+  if (!latestEnd) {
+    return { date: todayIso, afterCurrent: false };
+  }
+  const [y, m, d] = latestEnd.split("-").map(Number);
+  const nextDayIso = toIsoLocal(new Date(y, m - 1, d + 1));
+  if (nextDayIso > todayIso) {
+    return { date: nextDayIso, afterCurrent: true };
+  }
+  return { date: todayIso, afterCurrent: false };
+}
+
 function renewMessage(result) {
   let text = "New subscription added.";
   const l = result.loyalty;
@@ -103,7 +133,7 @@ function EditMemberPanel({ member, onDone, onCancel }) {
         <Field label="Phone" type="tel" required value={form.phone} onChange={set("phone")} />
         <Field label="Email (optional)" type="email" value={form.email} onChange={set("email")} />
         <SelectField label="Gender (optional)" value={form.gender} onChange={set("gender")}>
-          <option value="">—</option>
+          <option value="">{"\u2014"}</option>
           <option value="male">Male</option>
           <option value="female">Female</option>
           <option value="other">Other</option>
@@ -145,7 +175,7 @@ function EditMemberPanel({ member, onDone, onCancel }) {
   );
 }
 
-function CouponPicker({ member, plan, couponId, setCouponId, pay, setPay, payEnabled }) {
+function CouponPicker({ member, plan, couponId, setCouponId, pay, setPay, payEnabled, setPayEnabled }) {
   const [data, setData] = useState(null);
   const planId = plan ? plan.id : null;
 
@@ -174,13 +204,15 @@ function CouponPicker({ member, plan, couponId, setCouponId, pay, setPay, payEna
   const total = Math.max(0, Number(plan.price) - discount);
   const bonus = plan.bonus_cp || 0;
   const paying = payEnabled ? Number(pay.amount || 0) : 0;
-  const fullyPaid = paying > 0 && paying >= total - 0.004;
+  const fullyPaid = total === 0 || (paying > 0 && paying >= total - 0.004);
 
   function pick(coupon) {
     const on = String(couponId) === String(coupon.id);
     setCouponId(on ? "" : String(coupon.id));
     const off = on ? 0 : Number(coupon.discount);
-    setPay((cur) => ({ ...cur, amount: (Number(plan.price) - off).toFixed(2) }));
+    const nextAmt = Math.max(0, Number(plan.price) - off);
+    setPayEnabled(nextAmt > 0);
+    setPay((cur) => ({ ...cur, amount: nextAmt > 0 ? nextAmt.toFixed(2) : "" }));
   }
 
   return (
@@ -220,7 +252,7 @@ function CouponPicker({ member, plan, couponId, setCouponId, pay, setPay, payEna
       {bonus > 0 && (
         <p className="text-sm text-amber-400">
           {fullyPaid
-            ? `+${bonus} CP will be credited immediately upon payment`
+            ? `+${bonus} CP will be credited immediately`
             : paying > 0
               ? `Partial payment: +${bonus} CP will unlock once full dues are cleared`
               : `Pay the full amount to earn +${bonus} CP`}
@@ -230,9 +262,10 @@ function CouponPicker({ member, plan, couponId, setCouponId, pay, setPay, payEna
   );
 }
 
-function RenewPanel({ member, plans, onDone }) {
+function RenewPanel({ member, plans, subscriptions, onDone }) {
+  const recommended = recommendedStartInfo(subscriptions);
   const [planId, setPlanId] = useState("");
-  const [startDate, setStartDate] = useState("");
+  const [startDate, setStartDate] = useState(recommended.date);
   const [couponId, setCouponId] = useState("");
   const [payEnabled, setPayEnabled] = useState(true);
   const [pay, setPay] = useState({ amount: "", method: "cash", reference: "" });
@@ -243,7 +276,11 @@ function RenewPanel({ member, plans, onDone }) {
     const value = event.target.value;
     setPlanId(value);
     const plan = plans.find((p) => String(p.id) === value);
-    if (plan) setPay((current) => ({ ...current, amount: plan.price }));
+    if (plan) {
+      const isFree = Number(plan.price) === 0;
+      setPayEnabled(!isFree);
+      setPay((current) => ({ ...current, amount: isFree ? "" : plan.price }));
+    }
   }
 
   async function submit(event) {
@@ -253,7 +290,7 @@ function RenewPanel({ member, plans, onDone }) {
     const body = { plan: Number(planId) };
     if (startDate) body.start_date = startDate;
     if (couponId) body.reward_tier = Number(couponId);
-    if (payEnabled && pay.amount) {
+    if (payEnabled && Number(pay.amount) > 0) {
       body.payment = { amount: pay.amount, method: pay.method, reference: pay.reference.trim() };
     }
     try {
@@ -280,16 +317,35 @@ function RenewPanel({ member, plans, onDone }) {
             <option value="">Choose a plan</option>
             {plans.map((plan) => (
               <option key={plan.id} value={plan.id}>
-                {plan.name} · {plan.duration_days} days · {formatMoney(plan.price)}
+                {plan.name} {"\u00b7"} {plan.duration_days} days {"\u00b7"}{" "}
+                {Number(plan.price) === 0 ? "Free" : formatMoney(plan.price)}
               </option>
             ))}
           </SelectField>
-          <Field
-            label="Start date (empty: right after the current plan ends, or today)"
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-          />
+          <div className="space-y-1">
+            <Field
+              label="Start date"
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+              <span>
+                {recommended.afterCurrent
+                  ? `Recommended: ${formatDate(recommended.date)} (day after current plan ends)`
+                  : `Recommended: ${formatDate(recommended.date)} (today)`}
+              </span>
+              {startDate !== recommended.date && (
+                <button
+                  type="button"
+                  onClick={() => setStartDate(recommended.date)}
+                  className="text-emerald-400 hover:underline"
+                >
+                  Use recommended
+                </button>
+              )}
+            </div>
+          </div>
           <CouponPicker
             member={member}
             plan={plans.find((p) => String(p.id) === planId)}
@@ -298,6 +354,7 @@ function RenewPanel({ member, plans, onDone }) {
             pay={pay}
             setPay={setPay}
             payEnabled={payEnabled}
+            setPayEnabled={setPayEnabled}
           />
           <label className="flex items-center gap-2 text-sm text-slate-300">
             <input
@@ -392,7 +449,7 @@ function PayPanel({ member, subscriptions, onDone, defaultSub = "", defaultAmoun
 }
 
 function TrainerPanel({ member }) {
-  const [assignment, setAssignment] = useState(undefined); // undefined = loading
+  const [assignment, setAssignment] = useState(undefined);
   const [trainers, setTrainers] = useState([]);
   const [trainerId, setTrainerId] = useState("");
   const [error, setError] = useState("");
@@ -616,7 +673,7 @@ export default function MemberDetail() {
   const routerLocation = useLocation();
 
   const { session, can } = useAuth();
-  const canDesk = session.role !== "trainer"; // owner or receptionist
+  const canDesk = session.role !== "trainer";
 
   const [member, setMember] = useState(null);
   const [subs, setSubs] = useState(null);
@@ -630,7 +687,7 @@ export default function MemberDetail() {
   );
   const [panel, setPanel] = useState(
     searchParams.get("pay") ? "pay" : searchParams.get("renew") ? "renew" : null
-  ); // "renew" | "pay" | "edit" | null
+  );
   const [reactivating, setReactivating] = useState(false);
   const [reload, setReload] = useState(0);
 
@@ -647,7 +704,8 @@ export default function MemberDetail() {
         setMember(memberData);
         setSubs(subData);
         setPayments(payData);
-        setPlans(planData.filter((plan) => plan.is_active));
+        const list = Array.isArray(planData) ? planData : planData?.results || [];
+        setPlans(list.filter((plan) => plan.is_active));
         setError("");
       })
       .catch((err) => {
@@ -743,7 +801,7 @@ export default function MemberDetail() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <Link to="/members" className="text-sm text-slate-400 hover:underline">
-        ← Members
+        {"\u2190"} Members
       </Link>
 
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -758,10 +816,10 @@ export default function MemberDetail() {
             <h1 className="text-2xl font-bold text-emerald-400">{member.full_name}</h1>
             <p className="text-slate-400">
               {member.phone}
-              {member.email ? ` · ${member.email}` : ""}
+              {member.email ? ` \u00b7 ${member.email}` : ""}
             </p>
             {profileMeta.length > 0 && (
-              <p className="mt-0.5 text-xs text-slate-500">{profileMeta.join(" · ")}</p>
+              <p className="mt-0.5 text-xs text-slate-500">{profileMeta.join(" \u00b7 ")}</p>
             )}
           </div>
         </div>
@@ -819,7 +877,6 @@ export default function MemberDetail() {
 
       {error && <p className="text-sm text-red-400">{error}</p>}
 
-      {/* 1. Plan and payment buttons, and their forms */}
       {canDesk && (
         <>
           <div className="flex flex-wrap gap-3">
@@ -856,7 +913,14 @@ export default function MemberDetail() {
             </p>
           )}
 
-          {panel === "renew" && <RenewPanel member={member} plans={plans} onDone={refresh} />}
+          {panel === "renew" && (
+            <RenewPanel
+              member={member}
+              plans={plans}
+              subscriptions={subs.results}
+              onDone={refresh}
+            />
+          )}
           {panel === "pay" && (
             <PayPanel
               member={member}
@@ -869,13 +933,10 @@ export default function MemberDetail() {
         </>
       )}
 
-      {/* 2. Trainer */}
       {canDesk && <TrainerPanel member={member} />}
 
-      {/* 3. Workout plan */}
       <WorkoutPanel member={member} role={session.role} />
 
-      {/* 4 and 5. Subscriptions and payment history */}
       {canDesk && (
         <>
           <section className="space-y-3">
@@ -891,7 +952,8 @@ export default function MemberDetail() {
                   >
                     <div>
                       <p className="font-semibold">
-                        {sub.plan_name} · {formatMoney(sub.price)}
+                        {sub.plan_name} {"\u00b7"}{" "}
+                        {Number(sub.price) === 0 ? "Free" : formatMoney(sub.price)}
                       </p>
                       <p className="text-sm text-slate-400">
                         {formatDate(sub.start_date)} to {formatDate(sub.end_date)}
@@ -939,8 +1001,8 @@ export default function MemberDetail() {
                         {formatMoney(payment.amount)}
                       </p>
                       <p className="text-sm text-slate-400">
-                        {METHOD_LABEL[payment.method]} · {formatDate(payment.paid_on)}
-                        {payment.reference ? ` · ${payment.reference}` : ""}
+                        {METHOD_LABEL[payment.method]} {"\u00b7"} {formatDate(payment.paid_on)}
+                        {payment.reference ? ` \u00b7 ${payment.reference}` : ""}
                       </p>
                       <PaymentReceipt
                         payment={payment}

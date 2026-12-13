@@ -72,14 +72,15 @@ class MemberWorkoutPlanViewSet(TenantModelViewSet):
         params = self.request.query_params
         membership = self.request.membership
 
-        # A trainer only sees plans of his currently assigned members.
         if membership.role == Role.TRAINER:
             queryset = queryset.filter(
                 member__trainer_assignments__trainer=membership,
                 member__trainer_assignments__is_active=True,
-            )
-        if params.get("member"):
-            queryset = queryset.filter(member_id=params["member"])
+            ).distinct()
+
+        member = params.get("member")
+        if member and member.isdigit():
+            queryset = queryset.filter(member_id=member)
         if params.get("is_active") in ("true", "false"):
             queryset = queryset.filter(is_active=params["is_active"] == "true")
         return queryset
@@ -87,7 +88,6 @@ class MemberWorkoutPlanViewSet(TenantModelViewSet):
     def perform_create(self, serializer):
         try:
             with transaction.atomic():
-                # One active plan per member: end the old one, keep history.
                 MemberWorkoutPlan.objects.filter(
                     gym=self.request.gym,
                     member=serializer.validated_data["member"],

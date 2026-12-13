@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.db import IntegrityError, transaction
 from rest_framework.exceptions import APIException
 
@@ -15,6 +17,18 @@ class CheckInRefused(APIException):
         super().__init__(detail={"code": code, "detail": message}, code=code)
 
 
+def _member_pending_due(gym, member):
+    total = Decimal("0.00")
+    subs = MemberSubscription.objects.filter(
+        gym=gym, member=member, is_cancelled=False
+    ).prefetch_related("payments")
+    for sub in subs:
+        paid = sum((p.amount for p in sub.payments.all() if not p.is_void), Decimal("0.00"))
+        if sub.price > paid:
+            total += sub.price - paid
+    return total
+
+
 def check_in(*, gym, member, user, override=False, method=Attendance.Method.MANUAL):
     """Decide whether a member may enter, and record the visit if so.
 
@@ -29,7 +43,7 @@ def check_in(*, gym, member, user, override=False, method=Attendance.Method.MANU
             status_code=400,
         )
 
-    today = gym_today(gym)  # the gym's own calendar day, not the server's
+    today = gym_today(gym)
     if Attendance.objects.filter(gym=gym, member=member, date=today).exists():
         raise CheckInRefused("already_checked_in", "This member has already checked in today.")
 
@@ -46,6 +60,20 @@ def check_in(*, gym, member, user, override=False, method=Attendance.Method.MANU
     )
 
     if subscription is None:
+        upcoming = (
+            MemberSubscription.objects.filter(
+                gym=gym, member=member, is_cancelled=False, start_date__gt=today
+            )
+            .order_by("start_date")
+            .first()
+        )
+        if upcoming is not None:
+            raise CheckInRefused(
+                "plan_expired",
+                f"Membership starts on {upcoming.start_date.strftime('%d-%m-%Y')} "
+                f"({upcoming.plan_name}).",
+            )
+
         last_ended = (
             MemberSubscription.objects.filter(
                 gym=gym, member=member, is_cancelled=False, end_date__lt=today
@@ -72,18 +100,25 @@ def check_in(*, gym, member, user, override=False, method=Attendance.Method.MANU
                 f"Membership ended {days_over} days ago. Staff can admit within the grace period.",
             )
 
+    if gym.block_on_dues and not override:
+        due = _member_pending_due(gym, member)
+        if due > 0:
+            raise CheckInRefused(
+                "dues_blocked",
+                f"Pending balance of \u20b9{due:,.2f} must be cleared before check-in.",
+            )
+
     try:
         with transaction.atomic():
             attendance = Attendance.objects.create(
                 gym=gym,
                 member=member,
                 date=today,
-                was_override=subscription is None,  # an override was actually needed
+                was_override=(subscription is None) or (gym.block_on_dues and override),
                 method=method,
                 recorded_by=user,
             )
     except IntegrityError:
-        # Two taps at the same instant: the database constraint caught the second.
         raise CheckInRefused("already_checked_in", "This member has already checked in today.")
 
     return attendance, subscription, today

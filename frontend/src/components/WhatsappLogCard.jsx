@@ -6,7 +6,7 @@ const STATUS = {
 };
 const KIND = { expired: "Plan expired" };
 
-const rupees = (v) => `₹${Number(v).toFixed(2)}`;
+const rupees = (v) => `\u20b9${Number(v).toFixed(2)}`;
 const when = (iso) =>
   new Date(iso).toLocaleString("en-GB", { hour12: false }).replaceAll("/", "-");
 
@@ -41,7 +41,7 @@ export default function WhatsappLogCard({ log }) {
         </div>
       </div>
       <p className="text-xs text-slate-500">
-        These are estimates from Meta's published rates. Nothing has been charged, because no message has
+        These are estimates from Meta&apos;s published rates. Nothing has been charged, because no message has
         actually been sent yet.
       </p>
 
@@ -60,7 +60,8 @@ export default function WhatsappLogCard({ log }) {
                 <p className="text-xs text-slate-500">{when(r.created_at)}</p>
               </div>
               <p className="mt-1 text-xs text-slate-400">
-                <span className="text-amber-400">{STATUS[r.status] || r.status}</span> · {KIND[r.kind] || r.kind}
+                <span className="text-amber-400">{STATUS[r.status] || r.status}</span> {"\u00b7"}{" "}
+                {KIND[r.kind] || r.kind}
               </p>
               <p className="mt-1 text-xs text-slate-300">{r.text}</p>
             </div>

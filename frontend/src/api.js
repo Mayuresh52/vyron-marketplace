@@ -13,9 +13,12 @@ async function ensureCsrfCookie() {
 
 export async function api(path, { method = "GET", body } = {}) {
   const headers = {};
-  if (method !== "GET") {
+  if (method !== "GET" && method !== "HEAD") {
     await ensureCsrfCookie();
-    headers["X-CSRFToken"] = getCookie("csrftoken");
+    const csrfToken = getCookie("csrftoken");
+    if (csrfToken) {
+      headers["X-CSRFToken"] = csrfToken;
+    }
   }
 
   // File uploads: the browser must set the multipart header itself.
@@ -57,7 +60,7 @@ function flatten(value) {
 }
 
 export function errorText(error) {
-  const data = error.data;
+  const data = error?.data;
   if (!data) return "Something went wrong. Please try again.";
   if (typeof data.detail === "string") return data.detail;
   return flatten(data);

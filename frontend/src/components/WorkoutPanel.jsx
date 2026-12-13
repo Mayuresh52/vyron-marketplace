@@ -9,11 +9,11 @@ import { planText } from "../workoutText";
 
 const list = (data) => (Array.isArray(data) ? data : data.results);
 
-export default function WorkoutPanel({ member, role }) {
+export default function WorkoutPanel({ member }) {
   const { session, can } = useAuth();
   const gymName = session.gym ? session.gym.name : "our gym";
   const canWrite = can("build_workouts");
-  const [current, setCurrent] = useState(undefined); // undefined = loading
+  const [current, setCurrent] = useState(undefined);
   const [templates, setTemplates] = useState([]);
   const [planId, setPlanId] = useState("");
   const [error, setError] = useState("");
@@ -85,7 +85,7 @@ export default function WorkoutPanel({ member, role }) {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p>
               <span className="font-semibold">{current.name}</span>
-              <span className="text-sm text-slate-400"> · since {formatDate(current.start_date)}</span>
+              <span className="text-sm text-slate-400"> {"\u00b7"} since {formatDate(current.start_date)}</span>
             </p>
             <div className="flex items-center gap-3">
               {shareHref && (
@@ -110,14 +110,14 @@ export default function WorkoutPanel({ member, role }) {
             <div key={day}>
               <p className="text-sm font-semibold text-emerald-400">
                 Day {day}
-                {days[day][0].day_title ? ` · ${days[day][0].day_title}` : ""}
+                {days[day][0].day_title ? ` \u00b7 ${days[day][0].day_title}` : ""}
               </p>
               <ul className="text-sm text-slate-300">
                 {days[day].map((it, i) => (
                   <li key={i}>
-                    {it.exercise} · {it.sets} × {it.reps}
-                    {it.rest_seconds ? ` · rest ${it.rest_seconds}s` : ""}
-                    {it.notes ? ` · ${it.notes}` : ""}
+                    {it.exercise} {"\u00b7"} {it.sets} {"\u00d7"} {it.reps}
+                    {it.rest_seconds ? ` \u00b7 rest ${it.rest_seconds}s` : ""}
+                    {it.notes ? ` \u00b7 ${it.notes}` : ""}
                   </li>
                 ))}
               </ul>

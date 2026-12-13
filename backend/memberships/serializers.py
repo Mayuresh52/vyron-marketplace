@@ -1,10 +1,12 @@
 from datetime import timedelta
 
+from django.db import transaction
 from django.db.models import Max
 from rest_framework import serializers
 
 from gyms.fields import GymScopedPrimaryKeyField
 from gyms.timeutils import gym_today
+from loyalty.services import credit_plan_bonus_if_paid
 from members.models import Member
 
 from .models import MemberSubscription, MembershipPlan
@@ -19,7 +21,6 @@ class MembershipPlanSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = MembershipPlan
-        # 'gym' is deliberately NOT listed: clients can never set or change it.
         fields = [
             "id",
             "name",
@@ -33,7 +34,7 @@ class MembershipPlanSerializer(serializers.ModelSerializer):
 
     def validate_price(self, value):
         if value <= 0:
-            raise serializers.ValidationError("Price must be more than ₹0.")
+            raise serializers.ValidationError("Price must be more than \u20b90.")
         return value
 
     def validate_name(self, value):
@@ -70,8 +71,6 @@ class SubscriptionSerializer(serializers.ModelSerializer):
             "is_cancelled",
             "created_at",
         ]
-        # The client sends member, plan and optionally start_date. Everything
-        # else is decided by the server.
         read_only_fields = [
             "plan_name",
             "price",
@@ -85,7 +84,6 @@ class SubscriptionSerializer(serializers.ModelSerializer):
         extra_kwargs = {"start_date": {"required": False}}
 
     def get_status(self, obj):
-        # Work out "today" once per request, in the gym's own timezone.
         if "today" not in self.context:
             self.context["today"] = gym_today(self.context["request"].gym)
         return obj.status_on(self.context["today"])
@@ -102,8 +100,6 @@ class SubscriptionSerializer(serializers.ModelSerializer):
         today = gym_today(gym)
         start = attrs.get("start_date")
         if start is not None:
-            # Only a date typed by staff is limited. The automatic renewal date
-            # (the day after the current plan ends) is never blocked.
             earliest = today - timedelta(days=START_DAYS_BACK)
             latest = today + timedelta(days=START_DAYS_AHEAD)
             if not earliest <= start <= latest:
@@ -116,8 +112,6 @@ class SubscriptionSerializer(serializers.ModelSerializer):
                     }
                 )
         if start is None:
-            # Renewal rule: start the day after the latest running or upcoming
-            # subscription ends, otherwise start today.
             latest_end = MemberSubscription.objects.filter(
                 gym=gym, member=member, is_cancelled=False, end_date__gte=today
             ).aggregate(Max("end_date"))["end_date__max"]
@@ -139,8 +133,32 @@ class SubscriptionSerializer(serializers.ModelSerializer):
         attrs.update(
             start_date=start,
             end_date=end,
-            plan_name=plan.name,  # copied, so price changes never rewrite history
+            plan_name=plan.name,
             price=plan.price,
             bonus_cp=plan.bonus_cp,
         )
         return attrs
+
+    def create(self, validated_data):
+        member = validated_data["member"]
+        start = validated_data["start_date"]
+        end = validated_data["end_date"]
+        gym = validated_data.get("gym") or self.context["request"].gym
+
+        with transaction.atomic():
+            Member.objects.select_for_update().get(pk=member.pk)
+            overlaps = MemberSubscription.objects.filter(
+                gym=gym,
+                member=member,
+                is_cancelled=False,
+                start_date__lte=end,
+                end_date__gte=start,
+            ).exists()
+            if overlaps:
+                raise serializers.ValidationError(
+                    "This member already has a subscription covering those dates."
+                )
+            sub = super().create(validated_data)
+            if sub.price == 0 and sub.bonus_cp > 0:
+                credit_plan_bonus_if_paid(sub)
+            return sub

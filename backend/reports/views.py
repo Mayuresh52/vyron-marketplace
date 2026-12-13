@@ -18,6 +18,7 @@ from gyms.models import GymMembership
 from gyms.params import date_param
 from gyms.tenancy import HasGymAccess
 from gyms.timeutils import gym_today
+from loyalty.models import PointTransaction
 from members.models import Member
 from memberships.models import MemberSubscription, MembershipPlan
 from payments.models import Payment
@@ -639,9 +640,10 @@ class RecentPaymentsView(APIView):
 class AlertsView(APIView):
     """What needs attention today. Worked out live; nothing is stored.
 
-    expired  = plan ended yesterday (so it is expired as of today)
-    expiring = plan ends in 3 to 5 days
-    payment  = money received today (void excluded)
+    expired    = plan ended yesterday (so it is expired as of today)
+    expiring   = plan ends in 3 to 5 days
+    checkin    = member checked in today (with any CP earned)
+    payment    = money received today (void excluded)
     new_member = joined today
     """
 
@@ -687,6 +689,30 @@ class AlertsView(APIView):
                     "plan_name": sub.plan_name,
                     "end_date": sub.end_date.isoformat(),
                     "days_left": days_left,
+                }
+            )
+
+        checkins = list(
+            Attendance.objects.filter(gym=gym, date=today)
+            .select_related("member")
+            .order_by("-checked_in_at", "-id")[:10]
+        )
+        cp_by_ref = dict(
+            PointTransaction.objects.filter(
+                gym=gym,
+                source_type=PointTransaction.SourceType.CHECKIN,
+                reference_id__in=[f"att-{c.id}" for c in checkins],
+            ).values_list("reference_id", "cp_amount")
+        )
+        for c in checkins:
+            results.append(
+                {
+                    "id": f"checkin-{c.id}",
+                    "kind": "checkin",
+                    "member": c.member_id,
+                    "full_name": c.member.full_name,
+                    "method": c.method,
+                    "cp_earned": cp_by_ref.get(f"att-{c.id}", 0),
                 }
             )
 

@@ -2,20 +2,20 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, CreditCard, Search, User } from "lucide-react";
 import { api } from "../api";
-import { useAuth } from "../AuthContext"; 
+import { useAuth } from "../AuthContext";
 import { formatMoney } from "../format";
 
 const PAGES = [
-  { title: "Payments", sub: "Pending dues and recent payments", to: "/payments", perm: "view_payments" },
-  { title: "Check-in", sub: "Record gym attendance", to: "/checkin", perm: "check_in" },
-  { title: "Add member", sub: "Register a new member", to: "/members/new", perm: "add_members" },
+  { title: "Payments", sub: "Pending dues and recent payments", to: "/payments", perms: ["view_payments"] },
+  { title: "Check-in", sub: "Record gym attendance", to: "/checkin", perms: ["check_in"] },
+  { title: "Add member", sub: "Register a new member", to: "/members/new", perms: ["add_members"] },
   { title: "Members", sub: "All gym members", to: "/members" },
-  { title: "Plans", sub: "Membership plans and prices", to: "/plans" },
+  { title: "Plans", sub: "Membership plans and prices", to: "/plans", perms: ["manage_plans", "add_members", "collect_payments"] },
   { title: "Workouts", sub: "Workout plans", to: "/workouts" },
   { title: "Import", sub: "Bulk import members", to: "/import", ownerOnly: true },
   { title: "Staff", sub: "Receptionists and trainers", to: "/staff", ownerOnly: true },
   { title: "Rewards", sub: "CP rewards and coupons", to: "/rewards", ownerOnly: true },
-  { title: "Statistics", sub: "Growth, retention and revenue", to: "/statistics", perm: "view_revenue" },
+  { title: "Statistics", sub: "Growth, retention and revenue", to: "/statistics", perms: ["view_revenue"] },
   { title: "Settings", sub: "Gym details, roles, card check-in", to: "/settings", ownerOnly: true },
 ];
 
@@ -40,7 +40,6 @@ export default function SearchBox({ role }) {
   const term = q.trim();
   const shown = term.length >= 2 ? found : EMPTY;
 
-  // Ctrl+K (or Cmd+K) jumps into the search box.
   useEffect(() => {
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -53,7 +52,6 @@ export default function SearchBox({ role }) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  // Clicking anywhere else closes the dropdown.
   useEffect(() => {
     const onClick = (e) => {
       if (box.current && !box.current.contains(e.target)) setOpen(false);
@@ -62,7 +60,6 @@ export default function SearchBox({ role }) {
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
 
-  // Ask the server, 250 ms after the person stops typing.
   useEffect(() => {
     if (term.length < 2) return;
     let cancelled = false;
@@ -87,7 +84,7 @@ export default function SearchBox({ role }) {
         group: "Members",
         icon: User,
         title: m.full_name,
-        sub: `${m.phone}${m.is_active ? "" : " · Inactive"}`,
+        sub: `${m.phone}${m.is_active ? "" : " \u00b7 Inactive"}`,
         to: `/members/${m.id}`,
       })
     );
@@ -97,14 +94,17 @@ export default function SearchBox({ role }) {
         group: "Plans",
         icon: CreditCard,
         title: p.name,
-        sub: `${p.duration_days} days · ${formatMoney(p.price)}`,
+        sub: `${p.duration_days} days \u00b7 ${formatMoney(p.price)}`,
         to: `/plans/${p.id}`,
       })
     );
     const low = term.toLowerCase();
     if (low) {
       PAGES.filter(
-        (pg) => (!pg.ownerOnly || role === "owner") && (!pg.perm || can(pg.perm)) && (pg.title + " " + pg.sub).toLowerCase().includes(low)
+        (pg) =>
+          (!pg.ownerOnly || role === "owner") &&
+          (!pg.perms || can(...pg.perms)) &&
+          (pg.title + " " + pg.sub).toLowerCase().includes(low)
       ).forEach((pg) =>
         list.push({
           key: `g${pg.to}`,

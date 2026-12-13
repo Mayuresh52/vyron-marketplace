@@ -20,7 +20,7 @@ export function receiptWhatsappLink({
 }) {
   const lines = [
     `Hi ${memberName}, thank you for your payment of ${formatMoney(amount)} at ${gymName}.`,
-    `Receipt ${number} · ${formatDate(paidOn)}${planName ? ` · ${planName} plan` : ""}`,
+    `Receipt ${number} \u00b7 ${formatDate(paidOn)}${planName ? ` \u00b7 ${planName} plan` : ""}`,
   ];
   if (Number(discount) > 0) {
     lines.push(

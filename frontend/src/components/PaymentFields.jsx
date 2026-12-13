@@ -8,7 +8,7 @@ export default function PaymentFields({ value, onChange, amountRequired = false 
   return (
     <div className="grid gap-4 sm:grid-cols-3">
       <Field
-        label="Amount (₹)"
+        label="Amount (\u20b9)"
         type="number"
         min="0.01"
         step="0.01"

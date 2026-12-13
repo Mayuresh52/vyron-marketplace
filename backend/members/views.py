@@ -1,9 +1,7 @@
-
 from datetime import timedelta
-
-from django.db import transaction
 from decimal import Decimal
 
+from django.db import transaction
 from django.db.models import DecimalField, Exists, F, Max, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 from rest_framework import status
@@ -16,16 +14,15 @@ from rest_framework.response import Response
 from gyms.models import GymMembership
 from gyms.tenancy import TenantModelViewSet
 from gyms.timeutils import gym_today
+from loyalty.services import coupon_preview, plan_bonus_credited, spend_coupon_cp
 from memberships.models import MemberSubscription
-from payments.models import Payment
 from memberships.serializers import SubscriptionSerializer
+from payments.models import Payment
 from payments.serializers import PaymentSerializer
 
+from .activity import MemberActivityMixin
 from .birthdays import born_today
 from .models import Member
-from loyalty.services import coupon_preview, plan_bonus_credited, spend_coupon_cp
-
-from .activity import MemberActivityMixin
 from .registration import MemberRegistrationSerializer
 from .serializers import MemberSerializer
 
@@ -45,27 +42,21 @@ class MemberViewSet(MemberActivityMixin, TenantModelViewSet):
     filter_backends = [SearchFilter]
     search_fields = ["full_name", "phone", "email"]
 
-    # Trainers can view members but cannot modify them.
     read_roles = (Role.OWNER, Role.RECEPTIONIST, Role.TRAINER)
-    
-    # Also needs the owner's "Add and renew members" switch (create, edit, register, renew).
     write_perm = "add_members"
 
     http_method_names = ["get", "post", "patch", "head", "options"]
 
     def get_queryset(self):
-        queryset = super().get_queryset()
+        queryset = super().get_queryset().prefetch_related("subscriptions__payments")
 
-        # NEW: a trainer sees only members currently assigned to him.
         if self.request.membership.role == Role.TRAINER:
             queryset = queryset.filter(
                 trainer_assignments__trainer=self.request.membership,
                 trainer_assignments__is_active=True,
-            )
+            ).distinct()
 
-        
         is_active = self.request.query_params.get("is_active")
-
         if is_active in ("true", "false"):
             queryset = queryset.filter(is_active=(is_active == "true"))
 
@@ -74,9 +65,9 @@ class MemberViewSet(MemberActivityMixin, TenantModelViewSet):
         queryset = self.apply_sort(queryset)
 
         return queryset
+
     def filter_by_status(self, queryset, wanted=None):
         """?status=active|expiring|expired|no_plan, decided on the server so it covers every page."""
-        queryset = queryset.prefetch_related("subscriptions__payments")
         if wanted is None:
             wanted = self.request.query_params.get("status")
         if wanted not in ("active", "upcoming", "expiring", "expired", "no_plan"):
@@ -89,11 +80,11 @@ class MemberViewSet(MemberActivityMixin, TenantModelViewSet):
         )
         if wanted == "active":
             return queryset.filter(has_active=True)
-        if wanted == "expiring":  # ends within 7 days, and no longer plan bought
+        if wanted == "expiring":
             return queryset.filter(
                 latest_end__gte=today, latest_end__lte=today + timedelta(days=7)
             )
-        if wanted == "upcoming":  # something is bought, but nothing is running yet
+        if wanted == "upcoming":
             return queryset.filter(has_active=False).filter(
                 Exists(live.filter(start_date__gt=today))
             )
@@ -119,18 +110,26 @@ class MemberViewSet(MemberActivityMixin, TenantModelViewSet):
             .order_by()
         )
         return queryset.filter(Exists(unpaid))
+
     @action(detail=False, methods=["get"], url_path="counts")
     def counts(self, request):
         """Numbers shown inside the filter pills on the Members page."""
-        active = self.get_queryset().filter(is_active=True)
+        base = super().get_queryset()
+        if request.membership.role == Role.TRAINER:
+            base = base.filter(
+                trainer_assignments__trainer=request.membership,
+                trainer_assignments__is_active=True,
+            ).distinct()
+        active = base.filter(is_active=True)
         data = {
-            "all": active.count(), "birthday": born_today(active, request, True).count(),
+            "all": active.count(),
+            "birthday": born_today(active, request, True).count(),
             "active": self.filter_by_status(active, "active").count(),
             "expiring": self.filter_by_status(active, "expiring").count(),
             "expired": self.filter_by_status(active, "expired").count(),
             "upcoming": self.filter_by_status(active, "upcoming").count(),
             "no_plan": self.filter_by_status(active, "no_plan").count(),
-            "deactivated": self.get_queryset().filter(is_active=False).count(),
+            "deactivated": base.filter(is_active=False).count(),
         }
         if request.membership.role != Role.TRAINER:
             data["dues"] = self.filter_by_dues(active, True).count()
@@ -224,21 +223,18 @@ class MemberViewSet(MemberActivityMixin, TenantModelViewSet):
             raise ValidationError("Send a JSON object.")
 
         payment_data = data.get("payment")
-
         if payment_data is not None and not isinstance(payment_data, dict):
             raise ValidationError({"payment": "Must be an object."})
 
         context = self.get_serializer_context()
 
         with transaction.atomic():
-            # Lock the member so two renewals can never spend the same CP twice.
             member = Member.objects.select_for_update().get(pk=member.pk)
 
             subscription_input = {
                 "member": member.id,
                 "plan": data.get("plan"),
             }
-
             if data.get("start_date"):
                 subscription_input["start_date"] = data["start_date"]
 
@@ -248,7 +244,6 @@ class MemberViewSet(MemberActivityMixin, TenantModelViewSet):
             )
             sub_serializer.is_valid(raise_exception=True)
 
-            # Optional CP coupon: lowers the price this subscription is sold at.
             tier = None
             extra = {}
             if data.get("reward_tier"):
@@ -276,7 +271,6 @@ class MemberViewSet(MemberActivityMixin, TenantModelViewSet):
                 spend_coupon_cp(subscription, tier)
 
             payment = None
-
             if payment_data:
                 pay_serializer = PaymentSerializer(
                     data={
@@ -287,7 +281,6 @@ class MemberViewSet(MemberActivityMixin, TenantModelViewSet):
                     context=context,
                 )
                 pay_serializer.is_valid(raise_exception=True)
-
                 payment = pay_serializer.save(
                     gym=request.gym,
                     received_by=request.user,

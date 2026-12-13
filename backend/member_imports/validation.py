@@ -31,14 +31,13 @@ def _text(value):
 
 
 def _phone_text(value):
-    # Excel often stores phone numbers as numbers (9876543210 or 9876543210.0).
     if isinstance(value, float) and value.is_integer():
         value = int(value)
     return "" if value is None else str(value).strip()
 
 
 def _parse_date(value):
-    if isinstance(value, datetime):  # check first: datetime is a kind of date
+    if isinstance(value, datetime):
         return value.date()
     if isinstance(value, date):
         return value
@@ -128,7 +127,7 @@ def _membership(record, plans, today, errors, warnings):
     if plan_name:
         plan = plans.get(plan_name.casefold())
         if plan is None:
-            errors.append(f"membership_plan '{plan_name}' does not match any plan in your gym.")
+            errors.append(f"membership_plan '{plan_name}' does not match any active plan in your gym.")
 
     start = end = None
     if not _blank(start_raw):
@@ -154,7 +153,6 @@ def _membership(record, plans, today, errors, warnings):
             "end": end or start + timedelta(days=plan.duration_days - 1),
         }
     elif clean and (plan_name or not _blank(start_raw) or not _blank(end_raw)):
-        # Never create a membership from incomplete information.
         warnings.append("Membership not created: both membership_plan and start_date are needed.")
     return subscription, start, plan
 
@@ -171,7 +169,7 @@ def _payment(record, start, plan, today, errors):
         errors.append("amount_paid cannot be negative.")
         return None
     if amount == 0:
-        return None  # nothing was paid, so no payment record
+        return None
     if amount.as_tuple().exponent < -2:
         errors.append("amount_paid can have at most 2 decimal places.")
         return None
@@ -189,7 +187,6 @@ def _payment(record, start, plan, today, errors):
         errors.append("start_date is needed with amount_paid (it is used as the payment date).")
     if method is None or start is None:
         return None
-    # A payment can't be dated in the future, so advance payments use today.
     return {"amount": amount, "method": method, "paid_on": min(start, today)}
 
 
@@ -198,7 +195,7 @@ def validate_rows(gym, rows, today):
     existing = dict(
         Member.objects.filter(gym=gym).values_list("phone", "full_name")
     )
-    plans = {p.name.casefold(): p for p in MembershipPlan.objects.filter(gym=gym)}
+    plans = {p.name.casefold(): p for p in MembershipPlan.objects.filter(gym=gym, is_active=True)}
     seen_in_file = {}
     results = []
 

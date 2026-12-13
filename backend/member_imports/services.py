@@ -65,14 +65,15 @@ def _import_row(*, gym, user, record, data, plans):
     subscription = None
     if data["plan_id"]:
         plan = plans.get(data["plan_id"])
-        if plan is None:
-            raise _RowFailed("The plan no longer exists.")
+        if plan is None or not plan.is_active:
+            raise _RowFailed("The plan no longer exists or is inactive.")
         subscription = MemberSubscription.objects.create(
             gym=gym,
             member=member,
             plan=plan,
             plan_name=plan.name,
             price=plan.price,
+            bonus_cp=plan.bonus_cp,
             start_date=date.fromisoformat(data["start_date"]),
             end_date=date.fromisoformat(data["end_date"]),
             created_by=user,
@@ -93,7 +94,6 @@ def _import_row(*, gym, user, record, data, plans):
 
 def confirm_import(*, record_id, gym, user):
     with transaction.atomic():
-        # Lock the row so a double-click can't import everything twice.
         record = MemberImport.objects.select_for_update().get(pk=record_id, gym=gym)
         if record.status != MemberImport.Status.PREVIEWED:
             raise ImportRefused("already_confirmed", "This import has already been completed.")
@@ -108,7 +108,7 @@ def confirm_import(*, record_id, gym, user):
 
         for row in record.rows:
             if row["status"] != "valid":
-                continue  # invalid and duplicate rows are never imported
+                continue
             data = row["data"]
             if data["phone"] in known_phones:
                 row["status"] = "skipped"
@@ -116,7 +116,7 @@ def confirm_import(*, record_id, gym, user):
                 skipped += 1
                 continue
             try:
-                with transaction.atomic():  # a failing row rolls back only itself
+                with transaction.atomic():
                     member = _import_row(
                         gym=gym, user=user, record=record, data=data, plans=plans
                     )

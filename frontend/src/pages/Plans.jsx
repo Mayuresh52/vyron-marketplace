@@ -25,13 +25,13 @@ import { formatMoney } from "../format";
 
 const EMPTY = { name: "", duration_days: "", price: "", bonus_cp: "" };
 const DURATION_CHIPS = [
-  { days: 30, label: "30d · 1M" },
-  { days: 90, label: "90d · 3M" },
-  { days: 180, label: "180d · 6M" },
-  { days: 365, label: "365d · 1Y" },
+  { days: 30, label: "30d \u00b7 1M" },
+  { days: 90, label: "90d \u00b7 3M" },
+  { days: 180, label: "180d \u00b7 6M" },
+  { days: 365, label: "365d \u00b7 1Y" },
 ];
 
-const rupees = (n) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+const rupees = (n) => `\u20b9${Math.round(n).toLocaleString("en-IN")}`;
 const perMonth = (price, days) => Number(price) / (Number(days) / 30);
 
 function durationText(days) {
@@ -185,7 +185,7 @@ export default function Plans() {
       return;
     }
     if (!Number.isFinite(priceVal) || priceVal <= 0) {
-      setFormError("Price must be greater than ₹0.");
+      setFormError("Price must be greater than \u20b90.");
       return;
     }
     if (!Number.isInteger(cpVal) || cpVal < 0) {
@@ -310,7 +310,6 @@ export default function Plans() {
     [allPlans, compareIds]
   );
 
-  // Live modal preview calculations
   const previewDays = Number(form.duration_days);
   const previewPrice = Number(form.price);
   const previewCp = Number(form.bonus_cp || 0);
@@ -323,7 +322,6 @@ export default function Plans() {
 
   return (
     <div className="space-y-5">
-      {/* 1. COMPACT COMMAND HEADER */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-4">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -332,7 +330,7 @@ export default function Plans() {
             </h1>
             {plans !== null && (
               <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
-                {activePlans.length} On Sale · {allPlans.length} Total
+                {activePlans.length} On Sale {"\u00b7"} {allPlans.length} Total
               </span>
             )}
           </div>
@@ -370,7 +368,6 @@ export default function Plans() {
         </div>
       </header>
 
-      {/* 2. COMPACT CATALOG METRICS BAR */}
       {plans !== null && allPlans.length > 0 && (
         <section
           aria-label="Membership catalog overview"
@@ -426,7 +423,7 @@ export default function Plans() {
                   <span className="text-xs font-normal text-slate-400">/mo</span>
                 </>
               ) : (
-                "–"
+                "\u2013"
               )}
             </p>
           </div>
@@ -460,7 +457,6 @@ export default function Plans() {
         </div>
       )}
 
-      {/* 3. PLAN COMPARISON DRAWER (When toggled or >=2 plans selected) */}
       {(compareOpen || comparedPlans.length >= 2) && (
         <section className="rounded-2xl border border-sky-500/30 bg-slate-900/90 p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -574,7 +570,6 @@ export default function Plans() {
         </section>
       )}
 
-      {/* 4. NAVIGATION TABS, SEARCH & SORT BAR */}
       {plans === null ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[0, 1, 2].map((i) => (
@@ -584,7 +579,6 @@ export default function Plans() {
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            {/* Status Tabs */}
             <div className="inline-flex rounded-xl border border-white/[0.08] bg-slate-900/85 p-1 text-xs">
               {[
                 { id: "active", label: "On sale", count: activePlans.length },
@@ -615,7 +609,6 @@ export default function Plans() {
               ))}
             </div>
 
-            {/* Search & Sort Controls */}
             {allPlans.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
@@ -654,7 +647,6 @@ export default function Plans() {
             )}
           </div>
 
-          {/* 5. PLAN CARDS GRID */}
           {visiblePlans.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 bg-slate-900/45 px-6 py-12 text-center">
               <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-400">
@@ -705,7 +697,6 @@ export default function Plans() {
                           : "border-white/[0.05] opacity-80 hover:opacity-100"
                     }`}
                   >
-                    {/* Card Top: Identity & Status */}
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <Link
@@ -751,7 +742,6 @@ export default function Plans() {
                       </div>
                     </div>
 
-                    {/* Card Middle: Pricing & Unit Rate */}
                     <div className="mt-4 rounded-xl border border-white/[0.05] bg-slate-950/55 p-3.5">
                       <div className="flex items-baseline justify-between gap-2">
                         <p className="text-2xl font-bold tracking-tight tabular-nums text-white sm:text-3xl">
@@ -782,7 +772,6 @@ export default function Plans() {
                       </div>
                     </div>
 
-                    {/* Reward Incentive Badge */}
                     <div className="mt-3 min-h-[26px]">
                       {plan.bonus_cp > 0 ? (
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300">
@@ -795,7 +784,6 @@ export default function Plans() {
                       )}
                     </div>
 
-                    {/* Card Footer: Management Actions */}
                     <div className="mt-auto flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-3.5">
                       <Link
                         to={`/plans/${plan.id}`}
@@ -857,7 +845,6 @@ export default function Plans() {
         </>
       )}
 
-      {/* 6. CREATE / EDIT / DUPLICATE MODAL WITH LIVE PREVIEW */}
       {formOpen && (
         <Modal
           title={
@@ -927,7 +914,7 @@ export default function Plans() {
               </div>
 
               <Field
-                label="Total Plan Price (₹)"
+                label="Total Plan Price (\u20b9)"
                 type="number"
                 min="1"
                 step="0.01"
@@ -983,7 +970,6 @@ export default function Plans() {
               </div>
             </form>
 
-            {/* Live Card Preview Column */}
             <div className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-slate-950/80 p-4">
               <div>
                 <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
@@ -1006,7 +992,7 @@ export default function Plans() {
                   </p>
 
                   <p className="mt-3 text-2xl font-bold tabular-nums text-white">
-                    {previewPrice > 0 ? formatMoney(previewPrice) : "₹0"}
+                    {previewPrice > 0 ? formatMoney(previewPrice) : "\u20b90"}
                   </p>
 
                   {hasValidPreview && (
@@ -1038,7 +1024,6 @@ export default function Plans() {
         </Modal>
       )}
 
-      {/* 7. DEACTIVATION CONFIRMATION MODAL */}
       {confirmPlan && (
         <Modal
           title={`Deactivate "${confirmPlan.name}"?`}

@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.db import transaction
 from django.db.models import Sum
 from rest_framework import serializers
 
@@ -39,8 +40,6 @@ class PaymentSerializer(serializers.ModelSerializer):
             "receipt_number",
             "receipt_token",
         ]
-        # The void fields and the timestamp are set by the server only.
-        # 'gym' and 'received_by' are not listed at all.
         read_only_fields = ["is_void", "void_reason", "voided_at", "created_at"]
         extra_kwargs = {"paid_on": {"required": False}}
 
@@ -50,13 +49,16 @@ class PaymentSerializer(serializers.ModelSerializer):
 
         member = attrs["member"]
         subscription = attrs.get("subscription")
-        if subscription and subscription.member_id != member.id:
-            raise serializers.ValidationError(
-                {"subscription": "This subscription belongs to a different member."}
-            )
-
-        # A payment linked to a plan can never be more than what is still due on it.
         if subscription:
+            if subscription.member_id != member.id:
+                raise serializers.ValidationError(
+                    {"subscription": "This subscription belongs to a different member."}
+                )
+            if subscription.is_cancelled:
+                raise serializers.ValidationError(
+                    {"subscription": "Cannot record a payment against a cancelled subscription."}
+                )
+
             already = subscription.payments.filter(is_void=False).aggregate(
                 total=Sum("amount")
             )["total"] or Decimal("0.00")
@@ -77,6 +79,33 @@ class PaymentSerializer(serializers.ModelSerializer):
             )
         attrs["paid_on"] = paid_on
         return attrs
+
+    def create(self, validated_data):
+        subscription = validated_data.get("subscription")
+        if not subscription:
+            return super().create(validated_data)
+
+        with transaction.atomic():
+            locked_sub = MemberSubscription.objects.select_for_update().get(
+                pk=subscription.pk
+            )
+            if locked_sub.is_cancelled:
+                raise serializers.ValidationError(
+                    {"subscription": "Cannot record a payment against a cancelled subscription."}
+                )
+            already = locked_sub.payments.filter(is_void=False).aggregate(
+                total=Sum("amount")
+            )["total"] or Decimal("0.00")
+            due = locked_sub.price - already
+            if due <= 0:
+                raise serializers.ValidationError(
+                    {"amount": "This plan is already fully paid."}
+                )
+            if validated_data["amount"] > due:
+                raise serializers.ValidationError(
+                    {"amount": f"Amount is more than the \u20b9{due} still due on this plan."}
+                )
+            return super().create(validated_data)
 
     def get_receipt_number(self, obj):
         receipt = getattr(obj, "receipt", None)

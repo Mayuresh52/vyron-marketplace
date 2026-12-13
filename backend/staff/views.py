@@ -1,4 +1,3 @@
-
 import hashlib
 import secrets
 from datetime import timedelta
@@ -11,14 +10,18 @@ from django.core.mail import send_mail
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import csrf_protect
 
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from gyms.models import GymMembership
 from gyms.tenancy import HasGymAccess
+from trainers.models import TrainerAssignment
 
 from .models import Invitation
 from .serializers import (
@@ -40,36 +43,23 @@ class InvitationListCreateView(APIView):
     write_roles = [GymMembership.Role.OWNER]
 
     def get(self, request):
-        invitations = Invitation.objects.filter(
-            gym=request.gym
-        )
-
-        serializer = InvitationSerializer(
-            invitations,
-            many=True,
-        )
-
+        invitations = Invitation.objects.filter(gym=request.gym)
+        serializer = InvitationSerializer(invitations, many=True)
         return Response(serializer.data)
 
     def post(self, request):
-        input_serializer = InvitationCreateSerializer(
-            data=request.data
-        )
+        input_serializer = InvitationCreateSerializer(data=request.data)
         input_serializer.is_valid(raise_exception=True)
 
         email = input_serializer.validated_data["email"]
         role = input_serializer.validated_data["role"]
 
-        existing_user = User.objects.filter(
-            email__iexact=email
-        ).first()
-
+        existing_user = User.objects.filter(email__iexact=email).first()
         if existing_user:
             active_membership = GymMembership.objects.filter(
                 user=existing_user,
                 is_active=True,
             ).first()
-
             if active_membership:
                 return Response(
                     {"detail": "This user already belongs to an active gym."},
@@ -90,11 +80,7 @@ class InvitationListCreateView(APIView):
             )
 
         raw_token = secrets.token_urlsafe(32)
-
-        token_hash = hashlib.sha256(
-            raw_token.encode("utf-8")
-        ).hexdigest()
-
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
         expires_at = timezone.now() + timedelta(hours=72)
 
         with transaction.atomic():
@@ -118,10 +104,10 @@ class InvitationListCreateView(APIView):
                 f"?token={raw_token}"
             )
             if settings.DEBUG:
-             print("\n========== INVITATION DEBUG ==========")
-             print("EMAIL:", email)
-             print("INVITATION URL:", invitation_url)
-             print("======================================\n")
+                print("\n========== INVITATION DEBUG ==========")
+                print("EMAIL:", email)
+                print("INVITATION URL:", invitation_url)
+                print("======================================\n")
 
             send_mail(
                 subject=f"Invitation to join {request.gym.name}",
@@ -146,18 +132,18 @@ class InvitationListCreateView(APIView):
         )
 
 
+@method_decorator(csrf_protect, name="dispatch")
 class InvitationAcceptView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "invitation_accept"
 
     def post(self, request):
         serializer = InvitationAcceptSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
         raw_token = serializer.validated_data["token"]
-
-        token_hash = hashlib.sha256(
-            raw_token.encode("utf-8")
-        ).hexdigest()
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
         with transaction.atomic():
             invitation = (
@@ -192,10 +178,7 @@ class InvitationAcceptView(APIView):
                 )
 
             email = invitation.email.strip().lower()
-
-            user = User.objects.filter(
-                email__iexact=email
-            ).first()
+            user = User.objects.filter(email__iexact=email).first()
 
             if user:
                 if not request.user.is_authenticated:
@@ -214,7 +197,6 @@ class InvitationAcceptView(APIView):
                         {"detail": "Log in using the invited email address."},
                         status=status.HTTP_403_FORBIDDEN,
                     )
-
             else:
                 if request.user.is_authenticated:
                     return Response(
@@ -222,10 +204,7 @@ class InvitationAcceptView(APIView):
                         status=status.HTTP_403_FORBIDDEN,
                     )
 
-                full_name = serializer.validated_data.get(
-                    "full_name", ""
-                ).strip()
-
+                full_name = serializer.validated_data.get("full_name", "").strip()
                 password = serializer.validated_data.get("password", "")
 
                 if not full_name or not password:
@@ -282,9 +261,7 @@ class InvitationAcceptView(APIView):
             if membership:
                 membership.role = invitation.role
                 membership.is_active = True
-                membership.save(
-                    update_fields=["role", "is_active"]
-                )
+                membership.save(update_fields=["role", "is_active"])
             else:
                 GymMembership.objects.create(
                     user=user,
@@ -327,11 +304,7 @@ class StaffListView(APIView):
             .order_by("-created_at")
         )
 
-        serializer = StaffMemberSerializer(
-            staff_members,
-            many=True,
-        )
-
+        serializer = StaffMemberSerializer(staff_members, many=True)
         return Response(serializer.data)
 
 
@@ -352,34 +325,38 @@ class StaffMemberDetailView(APIView):
             ],
         )
 
-    def patch(self, request, membership_id):
-        staff_member = self.get_staff_member(
-            request,
-            membership_id,
-        )
+    def _release_trainer_assignments(self, staff_member):
+        TrainerAssignment.objects.filter(
+            gym=staff_member.gym,
+            trainer=staff_member,
+            is_active=True,
+        ).update(is_active=False, unassigned_at=timezone.now())
 
-        serializer = StaffRoleUpdateSerializer(
-            data=request.data
-        )
+    def patch(self, request, membership_id):
+        staff_member = self.get_staff_member(request, membership_id)
+
+        serializer = StaffRoleUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        staff_member.role = serializer.validated_data["role"]
-        staff_member.save(update_fields=["role"])
+        new_role = serializer.validated_data["role"]
+        with transaction.atomic():
+            if (
+                staff_member.role == GymMembership.Role.TRAINER
+                and new_role != GymMembership.Role.TRAINER
+            ):
+                self._release_trainer_assignments(staff_member)
+            staff_member.role = new_role
+            staff_member.save(update_fields=["role"])
 
         return Response(
             {
                 "message": "Staff role updated successfully.",
-                "staff_member": StaffMemberSerializer(
-                    staff_member
-                ).data,
+                "staff_member": StaffMemberSerializer(staff_member).data,
             }
         )
 
     def delete(self, request, membership_id):
-        staff_member = self.get_staff_member(
-            request,
-            membership_id,
-        )
+        staff_member = self.get_staff_member(request, membership_id)
 
         if not staff_member.is_active:
             return Response(
@@ -387,8 +364,10 @@ class StaffMemberDetailView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        staff_member.is_active = False
-        staff_member.save(update_fields=["is_active"])
+        with transaction.atomic():
+            self._release_trainer_assignments(staff_member)
+            staff_member.is_active = False
+            staff_member.save(update_fields=["is_active"])
 
         return Response(
             {"message": "Staff member deactivated successfully."},

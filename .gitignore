@@ -22,3 +22,4 @@ apply_dues_perm.py
 project-files.txt
 project-structure.txt
 backups/
+.env.prod

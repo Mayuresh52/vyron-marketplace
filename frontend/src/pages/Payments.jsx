@@ -17,7 +17,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { api, errorText } from "../api";
+import { api, buildUrl, errorText } from "../api";
 import { useAuth } from "../AuthContext";
 import { formatDate, formatMoney } from "../format";
 import { whatsappLink } from "../whatsapp";
@@ -632,7 +632,7 @@ export default function Payments() {
     if (range.from) params.set("date_from", range.from);
     if (range.to) params.set("date_to", range.to);
     if (methodFilter !== "all") params.set("method", methodFilter);
-    return `/api/reports/recent-payments/?${params}`;
+    return buildUrl(`/reports/recent-payments/?${params}`);
   }
 
   function saved(message) {

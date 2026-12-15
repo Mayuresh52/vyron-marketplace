@@ -6,7 +6,7 @@ const CREDENTIALS_MODE = API_BASE_URL ? "include" : "same-origin";
 
 let cachedCsrfToken = null;
 
-function buildUrl(path) {
+export function buildUrl(path) {
   return `${API_BASE_URL}/api${path}`;
 }
 

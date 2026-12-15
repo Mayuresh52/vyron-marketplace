@@ -18,7 +18,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { api, errorText } from "../api";
+import { api, buildUrl, errorText } from "../api";
 import { formatDateTime, formatMoney } from "../format";
 
 const ROW_STYLE = {
@@ -418,7 +418,7 @@ export default function Import() {
             </button>
 
             <a
-              href="/api/imports/template/"
+              href={buildUrl("/imports/template/")}
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20"
             >
               <Download size={14} /> Download Template (CSV)

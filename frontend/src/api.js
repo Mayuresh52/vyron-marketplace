@@ -1,3 +1,10 @@
+﻿const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
+const CREDENTIALS_MODE = API_BASE_URL ? "include" : "same-origin";
+
+function buildUrl(path) {
+  return `${API_BASE_URL}/api${path}`;
+}
+
 function getCookie(name) {
   const match = document.cookie
     .split("; ")
@@ -7,7 +14,7 @@ function getCookie(name) {
 
 async function ensureCsrfCookie() {
   if (!getCookie("csrftoken")) {
-    await fetch("/api/auth/csrf/", { credentials: "same-origin" });
+    await fetch(buildUrl("/auth/csrf/"), { credentials: CREDENTIALS_MODE });
   }
 }
 
@@ -27,10 +34,10 @@ export async function api(path, { method = "GET", body } = {}) {
     headers["Content-Type"] = "application/json";
   }
 
-  const response = await fetch(`/api${path}`, {
+  const response = await fetch(buildUrl(path), {
     method,
     headers,
-    credentials: "same-origin",
+    credentials: CREDENTIALS_MODE,
     body:
       body === undefined ? undefined : isUpload ? body : JSON.stringify(body),
   });

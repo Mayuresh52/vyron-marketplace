@@ -50,6 +50,8 @@ class CsrfView(APIView):
 
     def get(self, request):
         return Response({"detail": "CSRF cookie set.", "csrfToken": get_token(request)})
+    def get(self, request):
+        return Response({"detail": "CSRF cookie set.", "csrfToken": get_token(request)})
 
 
 @method_decorator(csrf_protect, name="dispatch")

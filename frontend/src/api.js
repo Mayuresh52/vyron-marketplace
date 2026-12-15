@@ -1,4 +1,4 @@
-﻿const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
+﻿const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? "https://vyron-gym-saas.onrender.com" : "")).replace(/\/+$/, "");
 const CREDENTIALS_MODE = API_BASE_URL ? "include" : "same-origin";
 
 function buildUrl(path) {

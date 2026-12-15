@@ -18,6 +18,9 @@ SECRET_KEY = os.environ["SECRET_KEY"]
 DEBUG = os.environ.get("DEBUG", "False") == "True"
 
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+ADMIN_URL = os.environ.get("ADMIN_URL", "admin/").lstrip("/")
+if not ADMIN_URL.endswith("/"):
+    ADMIN_URL += "/"
 
 _raw_hosts = os.environ.get("ALLOWED_HOSTS", "")
 if _raw_hosts.strip():
@@ -141,7 +144,8 @@ USE_I18N = True
 USE_TZ = True
 
 # Static files
-STATIC_URL = "static/"
+STATIC_URL = "/static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
 
 # Session & Cookie Security
 SESSION_COOKIE_HTTPONLY = True
@@ -173,6 +177,6 @@ else:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
     DEFAULT_FROM_EMAIL = "no-reply@gym-saas.local"
 
-# Uploaded files (gym logos). Served under /api/ so the Vite proxy reaches them.
+# Uploaded files (gym logos). Served under /api/ so the Vite proxy / Caddy reaches them.
 MEDIA_URL = "/api/media/"
 MEDIA_ROOT = BASE_DIR / "media"

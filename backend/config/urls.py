@@ -7,7 +7,7 @@ from gyms.branding import GymLogoView
 from gyms.profile import GymProfileView
 
 urlpatterns = [
-    path("admin/", admin.site.urls),
+    path(settings.ADMIN_URL, admin.site.urls),
     path("api/auth/", include("gyms.urls")),
     path("api/auth/", include("accounts.urls")),
     path("api/", include("memberships.urls")),
@@ -22,8 +22,8 @@ urlpatterns = [
     path("api/", include("notifications.urls")),
     path("api/", include("loyalty.urls")),
     path("api/gym/logo/", GymLogoView.as_view(), name="gym-logo"),
-    path("api/gym/", GymProfileView.as_view(), name="gym-profile"),  
-    path("api/receipts/<str:token>/", PublicReceiptView.as_view(), name="public-receipt"),  
+    path("api/gym/", GymProfileView.as_view(), name="gym-profile"),
+    path("api/receipts/<str:token>/", PublicReceiptView.as_view(), name="public-receipt"),
 ]
 
 if settings.DEBUG:

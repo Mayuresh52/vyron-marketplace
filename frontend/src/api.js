@@ -1,5 +1,10 @@
-﻿const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? "https://vyron-gym-saas.onrender.com" : "")).replace(/\/+$/, "");
+﻿const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.PROD ? "https://vyron-gym-saas.onrender.com" : "")
+).replace(/\/+$/, "");
 const CREDENTIALS_MODE = API_BASE_URL ? "include" : "same-origin";
+
+let cachedCsrfToken = null;
 
 function buildUrl(path) {
   return `${API_BASE_URL}/api${path}`;
@@ -12,17 +17,27 @@ function getCookie(name) {
   return match ? decodeURIComponent(match.split("=")[1]) : null;
 }
 
-async function ensureCsrfCookie() {
-  if (!getCookie("csrftoken")) {
-    await fetch(buildUrl("/auth/csrf/"), { credentials: CREDENTIALS_MODE });
+async function ensureCsrfToken() {
+  const cookieToken = getCookie("csrftoken");
+  if (cookieToken) {
+    cachedCsrfToken = cookieToken;
+    return cookieToken;
   }
+  if (cachedCsrfToken) {
+    return cachedCsrfToken;
+  }
+  const res = await fetch(buildUrl("/auth/csrf/"), {
+    credentials: CREDENTIALS_MODE,
+  });
+  const data = await res.json().catch(() => null);
+  cachedCsrfToken = getCookie("csrftoken") || data?.csrfToken || null;
+  return cachedCsrfToken;
 }
 
 export async function api(path, { method = "GET", body } = {}) {
   const headers = {};
   if (method !== "GET" && method !== "HEAD") {
-    await ensureCsrfCookie();
-    const csrfToken = getCookie("csrftoken");
+    const csrfToken = await ensureCsrfToken();
     if (csrfToken) {
       headers["X-CSRFToken"] = csrfToken;
     }
@@ -41,6 +56,10 @@ export async function api(path, { method = "GET", body } = {}) {
     body:
       body === undefined ? undefined : isUpload ? body : JSON.stringify(body),
   });
+
+  if (response.status === 403 && method !== "GET" && method !== "HEAD") {
+    cachedCsrfToken = null;
+  }
 
   const data =
     response.status === 204 ? null : await response.json().catch(() => null);

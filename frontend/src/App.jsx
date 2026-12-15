@@ -17,6 +17,7 @@ import MemberList from "./pages/MemberList";
 import PlanDetail from "./pages/PlanDetail";
 import Payments from "./pages/Payments";
 import Receipt from "./pages/Receipt";
+import MemberPass from "./pages/MemberPass";
 import Settings from "./pages/Settings";
 import Rewards from "./pages/Rewards";
 import Statistics from "./pages/Statistics";
@@ -87,6 +88,7 @@ export default function App() {
       <Route path="/feedback" element={<FeedbackPage />} />
       <Route path="/register" element={<Register />} />
       <Route path="/receipt/:token" element={<Receipt />} />
+      <Route path="/m/:token" element={<MemberPass />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
 

@@ -12,6 +12,11 @@ def generate_qr_token():
     return secrets.token_hex(12)
 
 
+def generate_public_token():
+    """Private link token for the member's public points page. Longer than the QR code."""
+    return secrets.token_urlsafe(18)
+
+
 class Member(TenantOwnedModel):
     """A person who trains at a gym. Not a login user."""
 
@@ -34,6 +39,8 @@ class Member(TenantOwnedModel):
     qr_token = models.CharField(max_length=32, unique=True, default=generate_qr_token, editable=False)
     # Number printed or stored on an RFID card or tag. Empty means no card.
     card_number = models.CharField(max_length=20, null=True, blank=True)
+    # Private link to the public "my points" page. Empty until first needed; clearing it revokes the link.
+    public_token = models.CharField(max_length=32, unique=True, null=True, blank=True, editable=False)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,

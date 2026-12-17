@@ -25,3 +25,8 @@ backups/
 .env.prod
 vyron-codebase.tar.gz
 vyron_models_audit.txt
+vyron-codebase.tar.gz
+vyron_models_audit.txt
+*.zip
+*.tar.gz
+backups/

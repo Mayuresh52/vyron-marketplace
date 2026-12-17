@@ -23,3 +23,5 @@ project-files.txt
 project-structure.txt
 backups/
 .env.prod
+vyron-codebase.tar.gz
+vyron_models_audit.txt

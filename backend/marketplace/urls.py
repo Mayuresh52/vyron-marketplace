@@ -1,10 +1,12 @@
 from django.urls import path
 
+from .amenities import PublicAmenityListView
 from .photos import ListingPhotoDetailView, ListingPhotoView
 from .public import PublicListingDetailView, PublicListingListView
 from .views import ListingView
 
 urlpatterns = [
+    path("marketplace/public/amenities/", PublicAmenityListView.as_view(), name="public-amenities"),
     path("marketplace/public/listings/", PublicListingListView.as_view(), name="public-listings"),
     path("marketplace/public/listings/<slug:code>/", PublicListingDetailView.as_view(), name="public-listing"),
     path("marketplace/listing/", ListingView.as_view(), name="marketplace-listing"),

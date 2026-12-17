@@ -84,6 +84,7 @@ REST_FRAMEWORK = {
         "password_reset": "5/hour",
         "password_reset_confirm": "20/hour",
         "password_change": "10/hour",
+        "public_listing": "60/min",
     },
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework.authentication.SessionAuthentication",

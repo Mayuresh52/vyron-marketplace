@@ -25,8 +25,6 @@ urlpatterns = [
     path("api/gym/logo/", GymLogoView.as_view(), name="gym-logo"),
     path("api/gym/", GymProfileView.as_view(), name="gym-profile"),
     path("api/receipts/<str:token>/", PublicReceiptView.as_view(), name="public-receipt"),
-   
-    path("api/", include("marketplace.urls")),
 ]
 
 if settings.DEBUG:

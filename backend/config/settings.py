@@ -70,6 +70,7 @@ INSTALLED_APPS = [
     "reports",
     "notifications",
     "loyalty",
+    "marketplace",
 ]
 
 AUTH_USER_MODEL = "accounts.User"

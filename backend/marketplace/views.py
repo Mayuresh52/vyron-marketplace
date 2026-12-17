@@ -6,6 +6,7 @@ from gyms.tenancy import HasGymAccess
 
 from .models import Amenity, Listing
 from .serializers import ListingSerializer
+from .photos import photo_payload
 
 Role = GymMembership.Role
 
@@ -28,6 +29,7 @@ class ListingView(APIView):
         data["amenity_options"] = list(
             Amenity.objects.filter(is_active=True).values("id", "name")
         )
+        data["photos"] = photo_payload(listing)        
         return data
 
     def get(self, request):

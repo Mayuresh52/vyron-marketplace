@@ -1,8 +1,17 @@
+import os
+import uuid
+
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
 
 from gyms.tenancy import TenantOwnedModel
+
+
+def listing_photo_path(instance, filename):
+    """Random file name, so nobody can guess another gym's photo URL."""
+    ext = os.path.splitext(filename)[1].lower()
+    return f"listing_photos/{instance.gym_id}/{uuid.uuid4().hex}{ext}"
 
 
 class Amenity(models.Model):
@@ -62,3 +71,26 @@ class Listing(TenantOwnedModel):
 
     def __str__(self):
         return f"{self.gym.name} ({self.org_type})"
+
+
+class ListingPhoto(TenantOwnedModel):
+    """One photo of a listing. The cover photo is the picture on the search card."""
+
+    listing = models.ForeignKey(Listing, on_delete=models.CASCADE, related_name="photos")
+    image = models.ImageField(upload_to=listing_photo_path)
+    is_cover = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-is_cover", "id"]
+        constraints = [
+            # At most one cover photo per listing.
+            models.UniqueConstraint(
+                fields=["listing"],
+                condition=Q(is_cover=True),
+                name="one_cover_per_listing",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Photo {self.pk} of {self.listing}"

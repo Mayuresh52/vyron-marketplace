@@ -13,6 +13,7 @@ from rest_framework.renderers import JSONRenderer
 from rest_framework.throttling import AnonRateThrottle
 
 from .models import Amenity, Listing
+from .nearby import apply_search, read_search
 
 
 class CardSerializer(serializers.Serializer):
@@ -32,6 +33,13 @@ class CardSerializer(serializers.Serializer):
 
     def get_amenities(self, listing):
         return [a.name for a in listing.amenities.all()]
+
+    def to_representation(self, listing):
+        data = super().to_representation(listing)
+        # Only present when the visitor sent a location.
+        if hasattr(listing, "distance_km"):
+            data["distance_km"] = round(listing.distance_km, 1)
+        return data
 
 
 class DetailSerializer(CardSerializer):
@@ -91,6 +99,9 @@ class PublicView:
 class PublicListingListView(PublicView, generics.ListAPIView):
     serializer_class = CardSerializer
     pagination_class = CardPagination
+
+    def get_queryset(self):
+        return apply_search(public_listings(), read_search(self.request.query_params))
 
 
 class PublicListingDetailView(PublicView, generics.RetrieveAPIView):

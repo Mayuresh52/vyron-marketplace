@@ -1,6 +1,6 @@
 # VYRON Marketplace: Project Handoff for the Next LLM
 
-*Snapshot of vyron-marketplace, 17 Dec 2026 (after M3). Give this whole file to the LLM at the start of a new chat, with the code if possible. It replaces the old gym-saas CONTEXT.md, which described a different goal (a single-gym management SaaS).*
+*Snapshot of vyron-marketplace, 17 Dec 2026 (after M4). Give this whole file to the LLM at the start of a new chat, with the code if possible. It replaces the old gym-saas CONTEXT.md, which described a different goal (a single-gym management SaaS).*
 
 ---
 
@@ -9,8 +9,8 @@
 - **What it is now:** **VYRON, a multi-organisation sports and fitness marketplace.** Individuals search for gyms, turfs, academies and clubs near them, view their details and photos, contact them, and buy from their stores. Organisations run their business on the back office inherited from the gym SaaS.
 - **Aim shift (17 Dec 2026):** the goal moved from "gym management SaaS for gyms" to "marketplace plus organisation back office". The gym SaaS is now the **first business vertical** inside VYRON, not the product itself.
 - **Code location:** `D:\vyron-marketplace`, branch `master`, GitHub repo `Mayuresh52/vyron-marketplace` (was public on 17 Dec 2026; the owner intends it to be private, check). It started as a copy of `C:\Users\mayur\gym-saas` with history kept.
-- **Stage:** M0 to M3 done. **Next: M4 (nearby search).** Nothing from this project is deployed yet; local development only, zero cost.
-- **Tests:** 83 passing after M1 (67 gyms + 16 marketplace). M2 added `marketplace/tests_photos.py`, M3 added `marketplace/tests_public.py`. Run `python manage.py test marketplace gyms --noinput` from `backend`; run the full suite (`python manage.py test --noinput`, about 10 min) before big changes. Trust green or red, not the count.
+- **Stage:** M0 to M4 done. **Next: M5 (marketplace UI).** Nothing from this project is deployed yet; local development only, zero cost.
+- **Tests:** 83 passing after M1 (67 gyms + 16 marketplace). M2 added `marketplace/tests_photos.py`, M3 added `marketplace/tests_public.py`, M4 added `marketplace/tests_nearby.py`. Run `python manage.py test marketplace gyms --noinput` from `backend`; run the full suite (`python manage.py test --noinput`, about 10 min) before big changes. Trust green or red, not the count.
 
 ### Never mix the two projects
 
@@ -67,8 +67,8 @@
 | M1 | Listing data: `Listing`, `Amenity`, owner listing API | **Done** |
 | M2 | Listing photos (local storage, cover photo, limits) | **Done** |
 | M3 | Public listing API: unauthenticated read-only list and detail, only public fields, rate limits | **Done** |
-| **M4** | **Nearby search:** location or city, distance sort, filters by type and amenity | **Next** |
-| M5 | Marketplace UI: landing search, result cards, detail page (gym info; turf photos, map, call/WhatsApp) | Planned |
+| M4 | Nearby search: location or city, distance sort, filters by type and amenity | **Done** |
+| **M5** | **Marketplace UI:** landing search, result cards, detail page (gym info; turf photos, map, call/WhatsApp) | **Next** |
 | M6 | Consumer and member accounts with claim code | Planned |
 | M7 | Store catalog: products with public price and member price | Planned |
 | M8 | Member pricing and CP redemption | Planned |
@@ -106,8 +106,9 @@ Gym (unchanged: name, code, address, city, state, timings, logo ...)
   - `GET /api/marketplace/public/listings/` (cards: code, name, org_type, city, cover_url, amenities; 20 per page, max 50).
   - `GET /api/marketplace/public/listings/<gym code>/` (detail). Private, inactive and unknown codes are the same 404.
   - One shared limit of 60 requests a minute per visitor (`public_listing` in `settings.py`).
-- **Files:** `public.py`, `tests_public.py`, `models.py`, `serializers.py`, `views.py`, `photos.py`, `urls.py`, `admin.py`, `tests.py`, `tests_photos.py`, migrations `0001` to `0003` (photo migration generated in M2).
-- **Not built yet:** search, frontend for the marketplace, consumer accounts, store, bookings.
+- **Search on the list (M4, in `nearby.py`):** optional `lat` + `lng` (nearest first, cards gain `distance_km`), `city`, `org_type`, `amenity` (name, repeatable, all must match). Bad values give 400.
+- **Files:** `nearby.py`, `tests_nearby.py`, `public.py`, `tests_public.py`, `models.py`, `serializers.py`, `views.py`, `photos.py`, `urls.py`, `admin.py`, `tests.py`, `tests_photos.py`, migrations `0001` to `0003` (photo migration generated in M2).
+- **Not built yet:** frontend for the marketplace, consumer accounts, store, bookings.
 
 ---
 
@@ -191,13 +192,14 @@ For detail on those features (roles table, check-in, biometric plan, WhatsApp, l
 
 ---
 
-## 8. Next step: M4 nearby search
+## 8. Next step: M5 marketplace UI
 
 Plan (confirm with the owner before coding):
 
-1. Extend `GET /api/marketplace/public/listings/` with optional `lat`, `lng`, `city`, `org_type` and `amenity` filters.
-2. With `lat` and `lng`, sort by distance (plain haversine formula, no PostGIS) and add `distance_km` to each card.
-3. Bad values give a clean 400. Start from `public_listings()` in `marketplace/public.py`, so private listings stay hidden.
+1. Public pages in `frontend` (no login): search with "use my location", city and type filters, result cards, detail page.
+2. Detail page: photos, description, timings, amenities, map (Leaflet + OpenStreetMap), call and WhatsApp buttons.
+3. The amenity filter needs a public list of active amenity names, which does not exist yet.
+4. Decide the look of the public pages with the owner.
 
 ---
 
@@ -213,4 +215,4 @@ Plan (confirm with the owner before coding):
 
 ## 10. Prompt to start the next chat
 
-> I am a complete beginner. I attached my handoff (CONTEXT.md) and my vyron-marketplace code (`D:\vyron-marketplace`). VYRON is a multi-organisation marketplace built on my gym management SaaS. Milestones M0 to M3 are done (listings, photos and the public listing API, all tested). Next is M4, nearby search. Follow sections 5 and 7: tenant isolation, whitelisted public fields, exact Windows commands, small steps, full file paths in bold, explain relationships before models, ask me for any file you have not seen, and when I say "done" do not ask for output.
+> I am a complete beginner. I attached my handoff (CONTEXT.md) and my vyron-marketplace code (`D:\vyron-marketplace`). VYRON is a multi-organisation marketplace built on my gym management SaaS. Milestones M0 to M4 are done (listings, photos, public listing API and nearby search, all tested). Next is M5, the marketplace UI. Follow sections 5 and 7: tenant isolation, whitelisted public fields, exact Windows commands, small steps, full file paths in bold, explain relationships before models, ask me for any file you have not seen, and when I say "done" do not ask for output.

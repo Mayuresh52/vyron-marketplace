@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Clock, MapPin, MessageCircle, Phone } from "lucide-react";
 import { offersLabel } from "../sports";
+import { durationLabel, per30, rupees } from "../plans";
 
 // WhatsApp wants digits only, with the country code. 10-digit numbers get India's 91.
 function whatsappLink(number) {
@@ -51,6 +52,7 @@ export default function ListingDetail() {
 
   const photos = place.photos || [];
   const sports = place.sports || [];
+  const plans = place.plans || [];
   const city = place.city || "";
   const lat = Number(place.latitude);
   const lng = Number(place.longitude);
@@ -94,6 +96,25 @@ export default function ListingDetail() {
                   <span key={name} className="rounded-full bg-lime-300 px-3 py-1 text-sm font-semibold text-black">{name}</span>
                 ))}
               </div>
+            </div>
+          )}
+
+          {plans.length > 0 && (
+            <div className="mt-6">
+              <h2 className="text-lg">Membership plans</h2>
+              <ul className="mt-2 grid gap-3 sm:grid-cols-2">
+                {plans.map((plan) => (
+                  <li key={`${plan.name}-${plan.duration_days}`} className="rounded-xl border border-white/10 bg-[#0d1310] p-4">
+                    <p className="font-bold">{plan.name}</p>
+                    <p className="text-sm text-slate-400">{durationLabel(plan.duration_days)}</p>
+                    <p className="mt-2 text-2xl font-black text-lime-300">{rupees(plan.price)}</p>
+                    {Number(plan.duration_days) !== 30 && (
+                      <p className="text-xs text-slate-400">{rupees(Math.round(per30(plan.price, plan.duration_days)))} per 30 days</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-slate-500">Prices are set by the gym. Call or WhatsApp them to join.</p>
             </div>
           )}
 

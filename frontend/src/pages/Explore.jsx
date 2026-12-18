@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { groupsFor, isAllowed } from "../sports";
+import { durationLabel, rupees } from "../plans";
+
 
 const TYPES = [["", "All types"], ["gym", "Gyms"], ["turf", "Turfs"], ["academy", "Academies"], ["club", "Clubs"]];
 const INPUT = "rounded-lg border border-white/20 bg-[#0d1310] px-3 py-2 text-white";
@@ -195,6 +197,13 @@ export default function Explore() {
                   <p className="mt-2 text-sm font-medium text-lime-300">{item.sports.join(" · ")}</p>
                 )}
                 <p className="mt-1 text-sm text-slate-400">{item.amenities.join(", ")}</p>
+                {item.plans_from && (
+                  <p className="mt-3">
+                    <span className="text-sm text-slate-400">from </span>
+                    <b className="text-lg text-lime-300">{rupees(item.plans_from.price)}</b>
+                    <span className="text-sm text-slate-400"> · {durationLabel(item.plans_from.duration_days)}</span>
+                  </p>
+                )}                
               </div>
             </Link>
           ))}

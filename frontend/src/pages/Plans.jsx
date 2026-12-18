@@ -242,6 +242,28 @@ export default function Plans() {
     }
   }
 
+  async function setPublic(plan, isPublic) {
+    setError("");
+    setNotice("");
+    setBusy(true);
+    try {
+      await api(`/plans/${plan.id}/`, {
+        method: "PATCH",
+        body: { is_public: isPublic },
+      });
+      setNotice(
+        isPublic
+          ? `"${plan.name}" is now shown on the marketplace. It appears once your marketplace listing is public.`
+          : `"${plan.name}" is hidden from the marketplace.`
+      );
+      setReload((n) => n + 1);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function toggleCompare(planId) {
     setCompareIds((prev) => {
       if (prev.includes(planId)) return prev.filter((id) => id !== planId);
@@ -783,6 +805,39 @@ export default function Plans() {
                         </span>
                       )}
                     </div>
+
+                    {isOwner ? (
+                      <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-slate-950/55 px-3 py-2">
+                        <span className="text-[11px] text-slate-400">
+                          {plan.is_public
+                            ? plan.is_active
+                              ? "Visible on the VYRON marketplace"
+                              : "Public, but hidden while deactivated"
+                            : "Not shown on the marketplace"}
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={plan.is_public}
+                          aria-label={`Show ${plan.name} on the marketplace`}
+                          disabled={busy}
+                          onClick={() => setPublic(plan, !plan.is_public)}
+                          className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-150 disabled:opacity-50 ${
+                            plan.is_public ? "bg-emerald-500" : "bg-slate-700"
+                          }`}
+                        >
+                          <span
+                            className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all duration-150 ${
+                              plan.is_public ? "left-[22px]" : "left-0.5"
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    ) : (
+                      plan.is_public && (
+                        <p className="mt-3 text-[11px] text-emerald-300">Visible on the VYRON marketplace</p>
+                      )
+                    )}
 
                     <div className="mt-auto flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-3.5">
                       <Link

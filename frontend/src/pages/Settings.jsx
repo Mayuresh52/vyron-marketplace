@@ -12,6 +12,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  Store,
   X,
 } from "lucide-react";
 import { api, errorText } from "../api";
@@ -21,6 +22,8 @@ import { formatMoney } from "../format";
 import AutoWhatsappCard from "../components/AutoWhatsappCard";
 import WhatsappLogCard from "../components/WhatsappLogCard";
 import DevicesPanel from "../components/DevicesPanel";
+import ListingPanel from "../components/ListingPanel";
+
 
 const STATES = [
   ["01", "Jammu and Kashmir"], ["02", "Himachal Pradesh"], ["03", "Punjab"], ["04", "Chandigarh"],
@@ -50,6 +53,7 @@ const TABS = [
   { label: "Check-in Rules", Icon: ShieldAlert },
   { label: "Roles & Access", Icon: ShieldCheck },
   { label: "Devices", Icon: Cpu },
+  { label: "Marketplace", Icon: Store },  
 ];
 
 const DEFAULT_WA = {
@@ -990,6 +994,7 @@ export default function Settings() {
 
               {tab === 4 && form.catalog && <AccessPanel form={form} setForm={setForm} />}
               {tab === 5 && <DevicesPanel form={form} setForm={setForm} />}
+              {tab === 6 && <ListingPanel />}              
             </div>
 
             {showPreview && (

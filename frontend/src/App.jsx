@@ -26,6 +26,9 @@ import ResetPassword from "./pages/ResetPassword";
 import ChangePassword from "./pages/ChangePassword";
 import LandingPage from "./pages/LandingPage";
 import FeedbackPage from "./pages/FeedbackPage";
+import Home from "./pages/Home";
+import Explore from "./pages/Explore";
+import ListingDetail from "./pages/ListingDetail";
 
 const FRONT_DESK = ["owner", "receptionist"];
 const MEMBER_READ = ["owner", "receptionist", "trainer"];
@@ -43,7 +46,7 @@ function HomeGate() {
   const { session, loading } = useAuth();
 
   if (loading) return <p className="p-8 text-slate-400">Loading...</p>;
-  if (!session || !session.gym) return <LandingPage />;
+  if (!session || !session.gym) return <Home />;
 
   return <Layout />;
 }
@@ -84,7 +87,10 @@ function RequirePerm({ perms, children }) {
 export default function App() {
   return (
     <Routes>
-      <Route path="/login" element={<Login />} />
+      <Route path="/explore" element={<Explore />} />
+      <Route path="/explore/:code" element={<ListingDetail />} />      
+      <Route path="/business" element={<LandingPage />} />
+      <Route path="/explore" element={<Explore />} />      
       <Route path="/feedback" element={<FeedbackPage />} />
       <Route path="/register" element={<Register />} />
       <Route path="/receipt/:token" element={<Receipt />} />

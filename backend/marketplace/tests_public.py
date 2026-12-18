@@ -13,10 +13,11 @@ from reports.tests import make_gym, make_user
 TEMP_MEDIA = tempfile.mkdtemp()
 LIST = "/api/marketplace/public/listings/"
 
-CARD_KEYS = {"code", "name", "org_type", "city", "cover_url", "amenities"}
+CARD_KEYS = {"code", "name", "org_type", "city", "cover_url", "amenities", "sports", "plans_from"}
 DETAIL_KEYS = CARD_KEYS | {
     "description", "address", "timings", "logo_url", "photos",
     "public_phone", "whatsapp_number", "latitude", "longitude",
+    "plans",
 }
 
 
@@ -146,7 +147,7 @@ class PublicListingTests(TestCase):
     def test_number_of_database_queries_does_not_grow_with_cards(self):
         for n in range(5):
             make_listing(make_gym(f"Extra {n}"))
-        with self.assertNumQueries(4):  # count, listings, photos, amenities
+        with self.assertNumQueries(5):  # count, listings, photos, amenities, plans
             self.client.get(LIST)
 
     def test_too_many_requests_are_refused(self):

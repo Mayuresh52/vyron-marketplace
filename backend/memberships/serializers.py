@@ -5,6 +5,7 @@ from django.db.models import Max
 from rest_framework import serializers
 
 from gyms.fields import GymScopedPrimaryKeyField
+from gyms.models import GymMembership
 from gyms.timeutils import gym_today
 from loyalty.services import credit_plan_bonus_if_paid
 from members.models import Member
@@ -28,6 +29,7 @@ class MembershipPlanSerializer(serializers.ModelSerializer):
             "price",
             "bonus_cp",
             "is_active",
+            "is_public",
             "active_subscribers",
             "total_purchases",
         ]
@@ -35,6 +37,16 @@ class MembershipPlanSerializer(serializers.ModelSerializer):
     def validate_price(self, value):
         if value <= 0:
             raise serializers.ValidationError("Price must be more than \u20b90.")
+        return value
+
+    def validate_is_public(self, value):
+        # A price shown to the whole internet is the owner's decision, not a receptionist's.
+        current = self.instance.is_public if self.instance else False
+        role = self.context["request"].membership.role
+        if value != current and role != GymMembership.Role.OWNER:
+            raise serializers.ValidationError(
+                "Only the owner can show or hide a plan on the marketplace."
+            )
         return value
 
     def validate_name(self, value):

@@ -12,8 +12,21 @@ from rest_framework.permissions import AllowAny
 from rest_framework.renderers import JSONRenderer
 from rest_framework.throttling import AnonRateThrottle
 
+from memberships.models import MembershipPlan
+
 from .models import Amenity, Listing
 from .nearby import apply_search, read_search
+
+
+def public_plans(listing):
+    """Plans a visitor may see: on sale AND switched on by the owner, gym listings only.
+
+    Clubs and turfs get their own fees later (M11), so gym plans never show on them.
+    """
+    if listing.org_type != Listing.OrgType.GYM:
+        return []
+    plans = listing.gym.public_plans  # filled by the prefetch in public_listings()
+    return sorted(plans, key=lambda p: (p.duration_days, p.price))
 
 
 class CardSerializer(serializers.Serializer):
@@ -25,6 +38,10 @@ class CardSerializer(serializers.Serializer):
     city = serializers.CharField(source="gym.city")
     cover_url = serializers.SerializerMethodField()
     amenities = serializers.SerializerMethodField()
+    # Sports (or, for a gym, fitness activities) the organisation offers.
+    sports = serializers.ListField(child=serializers.CharField(), read_only=True)
+    # Cheapest public plan with its length, or null. Never invented.
+    plans_from = serializers.SerializerMethodField()
 
     def get_cover_url(self, listing):
         # The model orders photos cover first.
@@ -33,6 +50,13 @@ class CardSerializer(serializers.Serializer):
 
     def get_amenities(self, listing):
         return [a.name for a in listing.amenities.all()]
+
+    def get_plans_from(self, listing):
+        plans = public_plans(listing)
+        if not plans:
+            return None
+        cheapest = min(plans, key=lambda p: (p.price, p.duration_days))
+        return {"price": str(cheapest.price), "duration_days": cheapest.duration_days}
 
     def to_representation(self, listing):
         data = super().to_representation(listing)
@@ -54,12 +78,20 @@ class DetailSerializer(CardSerializer):
     whatsapp_number = serializers.CharField()
     latitude = serializers.DecimalField(max_digits=9, decimal_places=6)
     longitude = serializers.DecimalField(max_digits=9, decimal_places=6)
+    # Name, length and price only. No ids, no bonus CP.
+    plans = serializers.SerializerMethodField()
 
     def get_logo_url(self, listing):
         return listing.gym.logo.url if listing.gym.logo else None
 
     def get_photos(self, listing):
         return [p.image.url for p in listing.photos.all()]
+
+    def get_plans(self, listing):
+        return [
+            {"name": p.name, "duration_days": p.duration_days, "price": str(p.price)}
+            for p in public_plans(listing)
+        ]
 
 
 def public_listings():
@@ -70,6 +102,11 @@ def public_listings():
         .prefetch_related(
             "photos",
             Prefetch("amenities", queryset=Amenity.objects.filter(is_active=True)),
+            Prefetch(
+                "gym__membershipplan_set",
+                queryset=MembershipPlan.objects.filter(is_active=True, is_public=True),
+                to_attr="public_plans",
+            ),
         )
         .order_by("gym__name", "id")
     )

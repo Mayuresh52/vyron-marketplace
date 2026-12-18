@@ -14,7 +14,10 @@ class MembershipPlan(TenantOwnedModel):
     price = models.DecimalField(
         max_digits=10, decimal_places=2, validators=[MinValueValidator(0)]
     )
-    is_active = models.BooleanField(default=True)  # cached total of the CP ledger
+    is_active = models.BooleanField(default=True)  # on sale to members
+    # Shown on the public marketplace only when the owner switches this on.
+    # OFF by default, so nothing becomes public by accident.
+    is_public = models.BooleanField(default=False)
     bonus_cp = models.PositiveIntegerField(default=0)  # CP given when fully paid
     created_at = models.DateTimeField(auto_now_add=True)
 

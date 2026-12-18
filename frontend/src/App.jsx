@@ -90,6 +90,7 @@ export default function App() {
       <Route path="/explore" element={<Explore />} />
       <Route path="/explore/:code" element={<ListingDetail />} />      
       <Route path="/business" element={<LandingPage />} />
+      <Route path="/login" element={<Login />} />      
       <Route path="/explore" element={<Explore />} />      
       <Route path="/feedback" element={<FeedbackPage />} />
       <Route path="/register" element={<Register />} />

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { groupsFor, isAllowed } from "../sports";
 
 const TYPES = [["", "All types"], ["gym", "Gyms"], ["turf", "Turfs"], ["academy", "Academies"], ["club", "Clubs"]];
 const INPUT = "rounded-lg border border-white/20 bg-[#0d1310] px-3 py-2 text-white";
@@ -7,10 +8,14 @@ const BUTTON = "rounded-lg bg-lime-300 px-4 py-2 font-medium text-black hover:bg
 
 export default function Explore() {
   const [start] = useState(() => new URLSearchParams(window.location.search));
+  const startType = start.get("org_type") || "";
+  const startSport = start.get("sport") || "";
   const [cityText, setCityText] = useState(start.get("city") || "");
   const [filters, setFilters] = useState({
     city: start.get("city") || "",
-    orgType: start.get("org_type") || "",
+    orgType: startType,
+    // An unknown name in the address bar is ignored, so the server never answers 400.
+    sport: isAllowed("", startSport) ? startSport : "",
     amenities: [],
     coords: null,
     page: 1,
@@ -37,6 +42,7 @@ export default function Explore() {
     const params = new URLSearchParams({ page: filters.page });
     if (filters.city) params.set("city", filters.city);
     if (filters.orgType) params.set("org_type", filters.orgType);
+    if (filters.sport) params.set("sport", filters.sport);
     filters.amenities.forEach((name) => params.append("amenity", name));
     if (filters.coords) {
       params.set("lat", filters.coords.lat);
@@ -92,6 +98,15 @@ export default function Explore() {
     change({ amenities: on ? filters.amenities.filter((a) => a !== name) : [...filters.amenities, name].slice(0, 10) });
   }
 
+  // Changing the type drops a chosen sport that this type cannot offer
+  // (for example "Football" after switching to Gyms).
+  function changeType(orgType) {
+    change({ orgType, sport: filters.sport && isAllowed(orgType, filters.sport) ? filters.sport : "" });
+  }
+
+  const chip = (on) =>
+    `rounded-full border px-3 py-1 text-sm ${on ? "border-lime-300 bg-lime-300 text-black" : "border-white/20 bg-[#0d1310] text-slate-200"}`;
+
   return (
     <div className="min-h-screen bg-[#05070a] text-white">
       <header className="border-b border-white/10 bg-[#0d1310]">
@@ -112,7 +127,7 @@ export default function Explore() {
           }}
         >
           <input className={INPUT} placeholder="City" maxLength={100} value={cityText} onChange={(e) => setCityText(e.target.value)} />
-          <select className={INPUT} value={filters.orgType} onChange={(e) => change({ orgType: e.target.value })}>
+          <select className={INPUT} value={filters.orgType} onChange={(e) => changeType(e.target.value)}>
             {TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
           <button type="submit" className={BUTTON}>Search</button>
@@ -120,19 +135,43 @@ export default function Explore() {
         </form>
         {locationNote && <p className="mt-2 text-sm text-slate-400">{locationNote}</p>}
 
-        <div className="mt-3 flex flex-wrap gap-2">
-          {amenityNames.map((name) => (
-            <button
-              key={name}
-              type="button"
-              aria-pressed={filters.amenities.includes(name)}
-              onClick={() => toggleAmenity(name)}
-              className={`rounded-full border px-3 py-1 text-sm ${filters.amenities.includes(name) ? "border-lime-300 bg-lime-300 text-black" : "border-white/20 bg-[#0d1310] text-slate-200"}`}
-            >
-              {name}
-            </button>
-          ))}
-        </div>
+        {groupsFor(filters.orgType).map(([label, names]) => (
+          <div key={label} className="mt-3">
+            <p className="mb-1 text-xs font-bold uppercase text-slate-500">{label}</p>
+            <div className="flex flex-wrap gap-2">
+              {names.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  aria-pressed={filters.sport === name}
+                  onClick={() => change({ sport: filters.sport === name ? "" : name })}
+                  className={chip(filters.sport === name)}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+
+        {amenityNames.length > 0 && (
+          <div className="mt-3">
+            <p className="mb-1 text-xs font-bold uppercase text-slate-500">Facilities</p>
+            <div className="flex flex-wrap gap-2">
+              {amenityNames.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  aria-pressed={filters.amenities.includes(name)}
+                  onClick={() => toggleAmenity(name)}
+                  className={chip(filters.amenities.includes(name))}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {items.map((item) => (
@@ -152,7 +191,10 @@ export default function Explore() {
                   {[item.org_type, item.city].filter(Boolean).join(" · ")}
                   {item.distance_km !== undefined && ` · ${item.distance_km} km`}
                 </p>
-                <p className="mt-2 text-sm text-slate-400">{item.amenities.join(", ")}</p>
+                {(item.sports || []).length > 0 && (
+                  <p className="mt-2 text-sm font-medium text-lime-300">{item.sports.join(" · ")}</p>
+                )}
+                <p className="mt-1 text-sm text-slate-400">{item.amenities.join(", ")}</p>
               </div>
             </Link>
           ))}

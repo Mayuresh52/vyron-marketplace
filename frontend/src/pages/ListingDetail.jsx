@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Clock, MapPin, MessageCircle, Phone } from "lucide-react";
+import { offersLabel } from "../sports";
 
 // WhatsApp wants digits only, with the country code. 10-digit numbers get India's 91.
 function whatsappLink(number) {
@@ -49,6 +50,8 @@ export default function ListingDetail() {
   if (!place) return shell(<div className="mt-4 h-72 animate-pulse rounded-2xl bg-white/5" />);
 
   const photos = place.photos || [];
+  const sports = place.sports || [];
+  const city = place.city || "";
   const lat = Number(place.latitude);
   const lng = Number(place.longitude);
   const box = `${lng - 0.006},${lat - 0.004},${lng + 0.006},${lat + 0.004}`;
@@ -78,10 +81,21 @@ export default function ListingDetail() {
           <p className="text-sm font-bold uppercase text-lime-300">{place.org_type}</p>
           <h1 className="mt-1 text-4xl font-black italic">{place.name}</h1>
           <p className="mt-2 flex items-center gap-1 text-slate-400">
-            <MapPin size={16} /> {place.address && place.address.toLowerCase().includes(place.city.toLowerCase()) ? place.address : [place.address, place.city].filter(Boolean).join(", ")}
+            <MapPin size={16} /> {place.address && place.address.toLowerCase().includes(city.toLowerCase()) ? place.address : [place.address, city].filter(Boolean).join(", ")}
           </p>
 
           {place.description && <p className="mt-6 whitespace-pre-line text-slate-200">{place.description}</p>}
+
+          {sports.length > 0 && (
+            <div className="mt-6">
+              <h2 className="text-lg">{offersLabel(place.org_type)}</h2>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {sports.map((name) => (
+                  <span key={name} className="rounded-full bg-lime-300 px-3 py-1 text-sm font-semibold text-black">{name}</span>
+                ))}
+              </div>
+            </div>
+          )}
 
           {place.amenities.length > 0 && (
             <div className="mt-6">

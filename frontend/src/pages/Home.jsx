@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, Building2, Dumbbell, GraduationCap, MapPin, Search, Star, Trophy, Users } from "lucide-react";
+import { GYM_ACTIVITIES, VENUE_SPORTS } from "../sports";
 
 const TYPES = [
   { value: "", label: "Everything", icon: Star },
@@ -9,7 +10,7 @@ const TYPES = [
   { value: "academy", label: "Academies", icon: GraduationCap, text: "Learn a sport from coaches", glow: "from-sky-400/30" },
   { value: "club", label: "Clubs", icon: Users, text: "Meet people who play", glow: "from-violet-400/30" },
 ];
-const SPORTS = ["Football", "Badminton", "Cricket", "Gym", "Swimming", "Basketball", "Yoga", "Tennis"];
+const STRIP = [...VENUE_SPORTS, ...GYM_ACTIVITIES];
 
 const CSS = `
 @keyframes rise { from { opacity: 0; transform: translateY(40px) skewY(3deg); } to { opacity: 1; transform: none; } }
@@ -38,7 +39,8 @@ export default function Home() {
 
   function search(extra = {}) {
     const params = new URLSearchParams(extra);
-    if (type && !extra.org_type) params.set("org_type", type);
+    // A sport tile decides the kind of place by itself, so the type button is not added.
+    if (type && !extra.org_type && !extra.sport) params.set("org_type", type);
     if (city.trim()) params.set("city", city.trim());
     navigate(`/explore?${params}`);
   }
@@ -99,7 +101,7 @@ export default function Home() {
 
       <div aria-hidden="true" className="-rotate-1 overflow-hidden bg-lime-300 py-3 font-black italic uppercase text-black">
         <div className="slide flex w-max">
-          {[...SPORTS, ...SPORTS, ...SPORTS, ...SPORTS].map((sport, i) => <span key={i} className="px-6">{sport} ★</span>)}
+          {[...STRIP, ...STRIP, ...STRIP, ...STRIP].map((sport, i) => <span key={i} className="px-6">{sport} ★</span>)}
         </div>
       </div>
 
@@ -114,6 +116,29 @@ export default function Home() {
               <span className="mt-6 block text-xl font-bold">{label}</span>
               <span className="mt-1 block text-sm text-slate-400">{text}</span>
               <span className="mt-4 flex items-center gap-1 text-sm text-lime-300">Find now <ArrowRight size={14} className="transition group-hover:translate-x-2" /></span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="mx-auto max-w-6xl px-4 pb-14">
+        <p className="text-sm font-bold text-lime-300">● SPORTS</p>
+        <h2 className="text-3xl italic">Pick a sport</h2>
+        <p className="mt-1 text-sm text-slate-400">Turfs, clubs and academies that play it.</p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {VENUE_SPORTS.map((sport) => (
+            <button key={sport} type="button" onClick={() => search({ sport })}
+              className="rounded-full border border-white/15 px-5 py-2.5 text-sm font-semibold transition hover:-translate-y-1 hover:border-lime-300 hover:text-lime-300">
+              {sport}
+            </button>
+          ))}
+        </div>
+        <p className="mt-8 text-sm text-slate-400">Gym activities</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {GYM_ACTIVITIES.map((activity) => (
+            <button key={activity} type="button" onClick={() => search({ sport: activity })}
+              className="rounded-full border border-white/15 px-5 py-2.5 text-sm font-semibold transition hover:-translate-y-1 hover:border-lime-300 hover:text-lime-300">
+              {activity}
             </button>
           ))}
         </div>
